@@ -58,6 +58,9 @@ function detectLocale(preferred = 'auto') {
   return (navigator.language || 'zh').toLowerCase().startsWith('zh') ? 'zh' : 'en';
 }
 function applyI18n() {
+  document.getElementById('navToggle').setAttribute('aria-label',tx('导航菜单','Navigation menu'));
+  refreshBtn.setAttribute('aria-label', t('common.refresh'));
+  refreshBtn.title=t('common.refresh');
   document.documentElement.lang = state.locale === 'zh' ? 'zh-CN' : 'en';
   document.querySelectorAll('[data-i18n]').forEach(el => { el.textContent = t(el.dataset.i18n); });
   document.querySelectorAll('[data-i18n-placeholder]').forEach(el => { el.placeholder = t(el.dataset.i18nPlaceholder); });
@@ -99,6 +102,7 @@ function toggleLocale() {
   state.locale = state.locale === 'zh' ? 'en' : 'zh';
   localStorage.setItem('asl_lang', state.locale);
   applyI18n();
+  window.workspace.localize();
   render();
 }
 
@@ -313,6 +317,7 @@ function setHeaderForView() {
   if (state.view === 'settings') setHeader(t('page.settings'), t('page.settingsDesc'), '', false, false);
 }
 function setView(view) {
+  if (state.view !== view) window.scrollTo(0,0);
   state.view = view;
   localStorage.setItem('asl_view', view);
   document.querySelectorAll('.nav').forEach(b => b.classList.toggle('active', b.dataset.view === view));
@@ -359,7 +364,9 @@ async function render() {
   setHeaderForView();
   content.innerHTML = document.getElementById('loadingTpl').innerHTML;
   try {
-    if (state.view === 'dashboard') await renderDashboard();
+    if (state.view.startsWith('saas:')) await window.workspace.render(state.view.slice(5));
+    else if (state.view === 'users') await window.userAdmin.render();
+    else if (state.view === 'dashboard') await renderDashboard();
     else if (state.view === 'shorts') await renderShorts();
     else if (state.view === 'lives') await renderLives();
     else if (state.view === 'settings') await renderSettings();
@@ -379,39 +386,18 @@ function isAdminAccount() {
   return !!(state.me?.account?.is_admin || state.me?.account?.role === 'admin');
 }
 
-function dashboardReviewRowHTML(row) {
-  const isShort = row.kind === 'short';
-  const owner = row.owner_name || row.owner_email || state.me?.account?.name || state.me?.account?.email || '-';
-  const review = reviewButtons(row.kind, row.id, row.approval_status, !isShort);
-  return `<tr class="review-row">
-    <td><div class="review-resource"><span class="resource-mark ${isShort ? 'short-mark' : 'live-mark'}"><i class="ph-duotone ph-${isShort ? 'link-simple' : 'qr-code'}" aria-hidden="true"></i></span><span><strong>${esc(row.title || row.code)}</strong><small>${esc(isShort ? publicShort(row.code) : publicLive(row.code))}</small></span></div></td>
-    <td><span class="type-pill ${isShort ? 'short-type' : 'live-type'}">${isShort ? t('nav.shorts') : t('nav.lives')}</span></td>
-    <td><span class="owner-cell"><i class="ph ph-user-circle" aria-hidden="true"></i>${esc(owner)}</span></td>
-    <td>${approvalBadge(row.approval_status)}</td>
-    <td>${fmtDate(row.updated_at || row.created_at)}</td>
-    <td><div class="review-actions">${review || `<button class="ghost" data-dashboard-edit="${row.id}" data-dashboard-kind="${row.kind}"><i class="ph ph-pencil-simple" aria-hidden="true"></i>${t('common.edit')}</button>`}</div></td>
-  </tr>`;
-}
-
 function healthItem(icon, title, detail, ok, action = '') {
   return `<div class="health-item"><span class="health-icon ${ok ? 'ok' : 'warn'}"><i class="ph ph-${esc(icon)}" aria-hidden="true"></i></span><span><strong>${esc(title)}</strong><small>${esc(detail)}</small></span>${action}</div>`;
 }
 
 async function renderDashboard() {
   setHeader(t('page.dashboard'), t('page.dashboardDesc'), '', false, true);
-  const [overview, shorts, lives] = await Promise.all([
-    api('/api/admin/overview'),
-    api('/api/admin/short-links?limit=100'),
-    api('/api/admin/live-qrs?limit=100'),
-  ]);
+  const platform = isAdminAccount();
+  const [overview, queue] = await Promise.all([api('/api/admin/overview'), window.workspace.inbox(platform)]);
+  if (state.view !== 'dashboard') return;
   const data = overview.data || {};
-  const pendingRows = [
-    ...(shorts.data || []).map(row => ({ ...row, kind: 'short' })),
-    ...(lives.data || []).map(row => ({ ...row, kind: 'live' })),
-  ].filter(row => ['pending', 'tenant_pending', 'platform_pending'].includes(row.approval_status || 'pending'))
-    .sort((a, b) => new Date(b.updated_at || b.created_at || 0) - new Date(a.updated_at || a.created_at || 0))
-    .slice(0, 6);
-  const totalPending = Number(data.short_pending || 0) + Number(data.live_pending || 0) + Number(data.live_items_pending || 0);
+  const pendingRows = queue.filter(r => ['pending','platform_pending','tenant_pending'].includes(r.approval_status));
+  const totalPending = pendingRows.length;
   const recoveryAvailable = !!(state.me?.account?.recovery_key_available || state.me?.account?.recovery_key);
   content.innerHTML = `
     <section class="dashboard-metrics" aria-label="${tx('关键指标','Key metrics')}">
@@ -421,11 +407,11 @@ async function renderDashboard() {
       ${metric(t('dash.total'), data.visits_total, 'trend-up', 'amber')}
     </section>
     <section class="dashboard-workspace">
-      <article class="dashboard-panel review-panel">
-        <header class="panel-heading"><div><h2>${tx('待审核内容','Pending reviews')} <span class="count-badge">${totalPending}</span></h2><p>${tx('需要您审批的短链与活码内容','Short links and live QR entries waiting for a decision')}</p></div><button class="quiet-button" id="reviewAllBtn">${tx('查看全部','View all')}<i class="ph ph-arrow-right" aria-hidden="true"></i></button></header>
-        <div class="review-table-wrap"><table class="review-table"><thead><tr><th>${tx('资源','Resource')}</th><th>${tx('类型','Type')}</th><th>${tx('所有者','Owner')}</th><th>${t('common.status')}</th><th>${tx('提交时间','Submitted')}</th><th>${t('common.actions')}</th></tr></thead><tbody>${pendingRows.map(dashboardReviewRowHTML).join('') || `<tr><td colspan="6"><div class="dashboard-empty"><i class="ph-duotone ph-check-circle" aria-hidden="true"></i><strong>${tx('没有待审核内容','Nothing pending')}</strong><span>${tx('所有内容都已处理完成','Every review is up to date')}</span></div></td></tr>`}</tbody></table></div>
-        <footer class="panel-footer"><button class="quiet-button" id="reviewMoreBtn">${tx('查看更多待审核内容','See more pending reviews')}<i class="ph ph-caret-right" aria-hidden="true"></i></button></footer>
-      </article>
+      ${platform || window.workspace.canReview() ? `<article class="dashboard-panel review-panel">
+        <header class="panel-heading"><h2>${tx('待我审批','My reviews')} <span class="count-badge">${totalPending}</span></h2>
+        <button class="quiet-button" id="reviewAllBtn">${tx('查看全部','View all')} <i class="ph ph-arrow-right"></i></button></header>
+        ${window.workspace.inboxHTML(pendingRows.slice(0, 6))}
+      </article>` : ''}
       <aside class="dashboard-panel health-panel">
         <header class="panel-heading"><div><h2>${tx('系统状态','System status')}</h2><p>${tx('关键服务与账户安全','Critical services and account security')}</p></div><span class="system-badge"><i class="ph ph-check-circle" aria-hidden="true"></i>${tx('运行正常','Operational')}</span></header>
         <div class="health-section"><h3>${tx('服务健康','Service health')}</h3>
@@ -443,17 +429,12 @@ async function renderDashboard() {
     <section class="dashboard-panel quick-create-panel"><header><div><h2>${tx('快速创建','Quick create')}</h2><p>${tx('立即创建短链或活码，快速投放与分享。','Create an entry and start sharing it right away.')}</p></div></header><div class="quick-create-grid"><button id="dashNewShort"><span class="quick-icon short-mark"><i class="ph-duotone ph-link-simple" aria-hidden="true"></i></span><span><strong>${t('dash.createShort')}</strong><small>${t('dash.createShortHint')}</small></span><i class="ph ph-caret-right" aria-hidden="true"></i></button><button id="dashNewLive"><span class="quick-icon live-mark"><i class="ph-duotone ph-qr-code" aria-hidden="true"></i></span><span><strong>${t('dash.createLive')}</strong><small>${t('dash.createLiveHint')}</small></span><i class="ph ph-caret-right" aria-hidden="true"></i></button></div></section>`;
   document.getElementById('dashNewShort').onclick = () => openShortModal();
   document.getElementById('dashNewLive').onclick = () => openLiveEditor();
-  document.getElementById('reviewAllBtn').onclick = () => setView(pendingRows[0]?.kind === 'live' ? 'lives' : 'shorts');
-  document.getElementById('reviewMoreBtn').onclick = () => setView(pendingRows[0]?.kind === 'live' ? 'lives' : 'shorts');
+  document.getElementById('reviewAllBtn')?.addEventListener('click', () => { window.workspace.resetFilters(); setView(platform ? 'saas:platform' : 'saas:approvals'); });
+  window.workspace.bindInbox(platform,renderDashboard);
   document.getElementById('openSystemSettings')?.addEventListener('click', () => setView('settings'));
   document.getElementById('configureSMTP')?.addEventListener('click', () => setView('settings'));
   document.getElementById('viewRecoveryKey')?.addEventListener('click', openRecoveryKeyModal);
-  document.querySelectorAll('[data-dashboard-edit]').forEach(button => button.addEventListener('click', () => {
-    const row = pendingRows.find(item => String(item.id) === button.dataset.dashboardEdit && item.kind === button.dataset.dashboardKind);
-    if (!row) return;
-    if (row.kind === 'live') openLiveEditor(row); else openShortModal(row);
-  }));
-  bindReviewButtons();
+
 }
 function dashboardHintsHTML(data) {
   const hints = [];
@@ -510,42 +491,34 @@ function approvalBadge(s) {
   const tone = v === 'approved' ? 'approved' : (v === 'rejected' || v.endsWith('_rejected')) ? 'rejected' : 'pending';
   return `<span class="status review-${tone}">${labels[v] || t('common.pending')}</span>`;
 }
-function reviewButtons(type, id, current, includeItems = false, itemIndex = null) {
-  if (!isAdminAccount()) return '';
-  const cur = current || 'tenant_pending';
-  if (cur === 'approved') return '';
-  const attrs = itemIndex === null ? '' : ` data-item-index="${itemIndex}"`;
-  const include = includeItems ? ' data-include-items="1"' : '';
-  const prefix = `data-review-${type}="${id}"${attrs}${include}`;
-  const finalStage = cur.startsWith('platform_');
-  const approveLabel = finalStage ? tx('终审通过', 'Approve') : tx('提交终审', 'Send to final review');
-  const rejectLabel = finalStage ? tx('终审驳回', 'Reject') : tx('初审驳回', 'Reject');
-  return `<button class="review-approve" ${prefix} data-review-status="approved"><i class="ph ph-check" aria-hidden="true"></i>${approveLabel}</button><button class="review-reject" ${prefix} data-review-status="rejected"><i class="ph ph-x" aria-hidden="true"></i>${rejectLabel}</button>`;
-}
-async function reviewResource(type, id, status, includeItems = false, itemIndex = null) {
-  const note = status === 'rejected' ? (prompt(t('msg.needNote')) || '') : '';
-  const endpoints = { short: `/api/admin/short-links/${id}/review`, live: `/api/admin/live-qrs/${id}/review`, item: `/api/admin/live-qr-items/${id}` };
-  const data = await api(endpoints[type], { method: 'POST', body: JSON.stringify({ status, note, include_items: includeItems }) });
-  toast(t('msg.reviewed'));
-  if (type === 'item' && state.liveEditor && itemIndex !== null) {
-    state.liveEditor.items[Number(itemIndex)] = normalizeEditorItem({ ...state.liveEditor.items[Number(itemIndex)], ...data.data });
-    renderLiveEditorItems();
-    updateLivePublishSummary();
-    return;
-  }
-  if (state.view === 'dashboard') renderDashboard();
-  else if (type === 'short') renderShorts();
-  else if (type === 'live') renderLives();
+function reviewButtons(type, id, current, itemIndex = null) {
+  const initial = current === 'tenant_pending';
+  if (!initial && current !== 'platform_pending') return '';
+  if (!isAdminAccount() && !(initial && window.workspace.canReview())) return '';
+  const kind = {short:'short_link',live:'live_qr',item:'live_qr_item'}[type];
+  return `<button class="ghost" data-review-kind="${kind}" data-review-id="${id}" data-index="${itemIndex ?? ''}"><i class="ph ph-seal-check"></i>${tx('查看并审批','Review')}</button>`;
 }
 function bindReviewButtons() {
-  document.querySelectorAll('[data-review-short]').forEach(b => b.onclick = () => reviewResource('short', b.dataset.reviewShort, b.dataset.reviewStatus));
-  document.querySelectorAll('[data-review-live]').forEach(b => b.onclick = () => reviewResource('live', b.dataset.reviewLive, b.dataset.reviewStatus, b.dataset.includeItems === '1'));
-  document.querySelectorAll('[data-review-item]').forEach(b => b.onclick = () => reviewResource('item', b.dataset.reviewItem, b.dataset.reviewStatus, false, b.dataset.itemIndex));
+  document.querySelectorAll('[data-review-kind]').forEach(b => b.onclick = () => {
+    closeActionMenus();
+    const {reviewKind,reviewId,index} = b.dataset;
+    window.workspace.openContentReview(reviewKind,reviewId,isAdminAccount(),async () => {
+      if (index === '') return render();
+      const detail = await api(`${isAdminAccount() ? '/api/admin/saas/platform' : '/api/admin/saas'}/reviews/live_qr_item/${reviewId}`);
+      const item = state.liveEditor?.items[Number(index)];
+      if (item && String(item.id) === reviewId) {
+        item.approval_status = detail.data.resource.approval_status;
+        item.review_note = detail.data.resource.review_note;
+        renderLiveEditorItems();
+        updateLivePublishSummary();
+      }
+    });
+  });
 }
 
 function actionMenuHTML(kind, row) {
   const isShort = kind === 'short';
-  const review = reviewButtons(kind, row.id, row.approval_status, !isShort);
+  const review = reviewButtons(kind, row.id, row.approval_status);
   return `<details class="action-menu"><summary aria-label="${tx('更多操作','More actions')}"><i class="ph ph-dots-three" aria-hidden="true"></i><span>${tx('更多','More')}</span></summary><div class="action-menu-panel">
     <div class="action-menu-section"><button class="ghost" data-stats-${kind}="${row.id}" data-title="${esc(row.title || row.code)}"><i class="ph ph-chart-line-up" aria-hidden="true"></i>${t('common.stats')}</button></div>
     <div class="action-menu-section">${qrDownloadButtonsHTML(kind, row.code, false)}</div>
@@ -595,6 +568,7 @@ document.addEventListener('keydown', e => {
 async function renderShorts() {
   setHeader(t('page.shorts'), t('page.shortsDesc'), t('btn.newShort'), true);
   const { data } = await api('/api/admin/short-links?limit=100&q=' + encodeURIComponent(state.q || ''));
+  if (state.view !== 'shorts') return;
   content.innerHTML = `<section class="resource-page"><div class="resource-toolbar"><label class="resource-search"><i class="ph ph-magnifying-glass" aria-hidden="true"></i><input id="q" placeholder="${t('short.search')}" value="${esc(state.q)}"></label><button class="ghost icon-label-button" id="searchBtn"><i class="ph ph-funnel-simple" aria-hidden="true"></i>${t('common.search')}</button></div><div class="card table-card has-row-menus"><table><thead><tr><th>${t('short.title')}</th><th>${t('short.code')}</th><th>${t('short.target')}</th><th>${t('common.status')} / ${t('common.review')}</th><th>${t('common.visits')}</th><th>${t('common.updated')}</th><th>${t('common.actions')}</th></tr></thead><tbody>${data.map(shortRowHTML).join('') || `<tr><td colspan="7"><div class="empty"><i class="ph-duotone ph-link-simple" aria-hidden="true"></i><strong>${t('short.empty')}</strong></div></td></tr>`}</tbody></table></div></section>`;
   document.getElementById('searchBtn').onclick = () => { state.q = val('q'); renderShorts(); };
   document.getElementById('q').addEventListener('keydown', e => { if (e.key === 'Enter') { state.q = val('q'); renderShorts(); } });
@@ -636,6 +610,7 @@ async function submitShort(id) {
 async function renderLives() {
   setHeader(t('page.lives'), t('page.livesDesc'), t('btn.newLive'), true);
   const { data } = await api('/api/admin/live-qrs?limit=100&q=' + encodeURIComponent(state.q || ''));
+  if (state.view !== 'lives') return;
   content.innerHTML = `<section class="resource-page"><div class="resource-toolbar"><label class="resource-search"><i class="ph ph-magnifying-glass" aria-hidden="true"></i><input id="q" placeholder="${t('live.search')}" value="${esc(state.q)}"></label><button class="ghost icon-label-button" id="searchBtn"><i class="ph ph-funnel-simple" aria-hidden="true"></i>${t('common.search')}</button></div><div class="card table-card has-row-menus"><table><thead><tr><th>${t('live.title')}</th><th>${t('live.link')}</th><th>${t('live.strategy')}</th><th>${t('common.status')} / ${t('common.review')}</th><th>${t('common.visits')}</th><th>${t('common.updated')}</th><th>${t('common.actions')}</th></tr></thead><tbody>${data.map(liveRowHTML).join('') || `<tr><td colspan="7"><div class="empty"><i class="ph-duotone ph-qr-code" aria-hidden="true"></i><strong>${t('live.empty')}</strong></div></td></tr>`}</tbody></table></div></section>`;
   document.getElementById('searchBtn').onclick = () => { state.q = val('q'); renderLives(); };
   document.getElementById('q').addEventListener('keydown', e => { if (e.key === 'Enter') { state.q = val('q'); renderLives(); } });
@@ -736,6 +711,7 @@ function bindLiveEditor() {
 }
 function setLiveEditorTab(tab) {
   state.liveEditor.activeTab = tab;
+  modalCard.scrollTop = 0;
   document.querySelectorAll('[data-live-tab]').forEach(btn => btn.classList.toggle('active', btn.dataset.liveTab === tab));
   document.querySelectorAll('.tab-panel').forEach(panel => panel.hidden = panel.id !== `liveTab-${tab}`);
   if (tab === 'publish') updateLivePublishSummary();
@@ -815,7 +791,7 @@ function renderLiveEditorItems() {
     const limit = `${Number(it.view_count || 0).toLocaleString()} / ${it.max_views ? Number(it.max_views).toLocaleString() : tx('不限','Unlimited')}`;
     return `<article class="item-card">
       <div class="item-card-img">${it.qr_image_url ? `<img src="${esc(it.qr_image_url)}" alt="${esc(title)}">` : `<span>${tx('未上传','No image')}</span>`}</div>
-      <div class="item-card-main"><div class="item-card-head"><strong>${esc(title)}</strong><div class="badge-stack">${statusBadge(it.status)}${approvalBadge(it.approval_status)}</div></div><p class="muted item-card-subline">${t('live.sort')} ${Number(it.sort_order || 100)} · ${it.id ? t('live.saved') : t('live.draft')} · ${tx('权重','Weight')} ${Number(it.weight || 1)}</p>${it.target_url ? `<p class="copy">${esc(it.target_url)}</p>` : ''}${it.review_note ? `<p class="muted">${esc(it.review_note)}</p>` : ''}<div class="item-card-footer"><div class="item-card-meta"><span>${t('live.validity')}: ${esc(validity)}</span><span>${t('live.views')}: ${esc(limit)}</span></div><div class="item-card-actions"><button class="ghost" data-edit-draft-item="${index}">${t('common.edit')}</button>${it.id ? reviewButtons('item', it.id, it.approval_status, false, index) : ''}<button class="danger" data-del-draft-item="${index}">${tx('移除','Remove')}</button></div></div></div>
+      <div class="item-card-main"><div class="item-card-head"><strong>${esc(title)}</strong><div class="badge-stack">${statusBadge(it.status)}${approvalBadge(it.approval_status)}</div></div><p class="muted item-card-subline">${t('live.sort')} ${Number(it.sort_order || 100)} · ${it.id ? t('live.saved') : t('live.draft')} · ${tx('权重','Weight')} ${Number(it.weight || 1)}</p>${it.target_url ? `<p class="copy">${esc(it.target_url)}</p>` : ''}${it.review_note ? `<p class="muted">${esc(it.review_note)}</p>` : ''}<div class="item-card-footer"><div class="item-card-meta"><span>${t('live.validity')}: ${esc(validity)}</span><span>${t('live.views')}: ${esc(limit)}</span></div><div class="item-card-actions"><button class="ghost" data-edit-draft-item="${index}">${t('common.edit')}</button>${it.id ? reviewButtons('item', it.id, it.approval_status, index) : ''}<button class="danger" data-del-draft-item="${index}">${tx('移除','Remove')}</button></div></div></div>
     </article>`;
   }).join('') || `<div class="empty">${t('live.noItems')}</div>`;
   document.querySelectorAll('[data-edit-draft-item]').forEach(b => b.onclick = () => fillDraftItem(Number(b.dataset.editDraftItem)));
@@ -836,7 +812,7 @@ function updateLivePoolSummary() {
   const active = items.filter(it => it.status === 'active').length;
   const approved = items.filter(it => it.approval_status === 'approved').length;
   const limited = items.filter(it => Number(it.max_views || 0) > 0).length;
-  box.innerHTML = `<div class="pool-metric"><strong>${items.length}</strong><span>${t('live.items')}</span></div><div class="pool-metric"><strong>${active}</strong><span>${t('common.enabled')}</span></div><div class="pool-metric"><strong>${approved}</strong><span>${t('common.approved')}</span></div><div class="pool-metric"><strong>${limited}</strong><span>${tx('有限展示','Limited')}</span></div>`;
+  box.innerHTML = `<div class="pool-metric"><strong>${items.length}</strong><span>${tx('二维码','QR codes')}</span></div><div class="pool-metric"><strong>${active}</strong><span>${t('common.enabled')}</span></div><div class="pool-metric"><strong>${approved}</strong><span>${t('common.approved')}</span></div><div class="pool-metric"><strong>${limited}</strong><span>${tx('有限展示','Limited')}</span></div>`;
 }
 function fillDraftItem(index) {
   const it = state.liveEditor.items[index];
@@ -906,7 +882,7 @@ function updateLivePublishSummary() {
   const approvedItems = items.filter(x => x.approval_status === 'approved').length;
   const needsApproval = state.liveEditor.approvalStatus !== 'approved' || approvedItems < items.length;
   const cfg = payload;
-  wrap.innerHTML = `<div class="grid publish-grid"><div class="card"><h3>${t('live.title')}</h3><div class="publish-value">${esc(payload.title || tx('未命名活码','Untitled'))}</div></div><div class="card"><h3>${t('live.strategy')}</h3><div class="publish-value">${strategyName(payload.rotation_strategy)}</div></div><div class="card"><h3>${t('live.items')}</h3><div class="publish-value">${items.length} ${state.locale === 'zh' ? '张' : ''}</div><p class="muted">${t('common.enabled')} ${activeItems} · ${t('common.approved')} ${approvedItems}</p></div><div class="card"><h3>${t('common.review')}</h3><div class="publish-value">${approvalBadge(state.liveEditor.approvalStatus)}</div></div></div><div class="card publish-link-card"><div class="publish-layout"><div><h2>${t('live.publishEntry')}</h2>${link ? `<p class="copy publish-link">${esc(link)}</p><div class="actions"><button class="primary" id="copyPublishLive">${t('common.copy')}</button>${qrDownloadButtonsHTML('live', code, false)}</div>` : `<p class="muted">${t('live.noCode')}</p>`}${needsApproval ? `<p class="muted warn-text">${t('live.approvalWarn')}</p>` : ''}${items.length ? '' : `<p class="muted warn-text">${t('live.noItemWarn')}</p>`}</div><div class="publish-qr-preview"><img src="${esc(qrPreviewPath(link || `${baseURL}/q/preview`, cfg))}" alt="${esc(t('live.qr'))}"><span>${esc(cfg.qr_style || 'rounded')}</span></div></div></div>`;
+  wrap.innerHTML = `<div class="grid publish-grid"><div class="card"><h3>${t('live.title')}</h3><div class="publish-value">${esc(payload.title || tx('未命名活码','Untitled'))}</div></div><div class="card"><h3>${t('live.strategy')}</h3><div class="publish-value">${strategyName(payload.rotation_strategy)}</div></div><div class="card"><h3>${tx('二维码','QR codes')}</h3><div class="publish-value">${items.length} ${state.locale === 'zh' ? '张' : ''}</div><p class="muted">${t('common.enabled')} ${activeItems} · ${t('common.approved')} ${approvedItems}</p></div><div class="card"><h3>${t('common.review')}</h3><div class="publish-value">${approvalBadge(state.liveEditor.approvalStatus)}</div></div></div><div class="card publish-link-card"><div class="publish-layout"><div><h2>${t('live.publishEntry')}</h2>${link ? `<p class="copy publish-link">${esc(link)}</p><div class="actions"><button class="primary" id="copyPublishLive">${t('common.copy')}</button>${qrDownloadButtonsHTML('live', code, false)}</div>` : `<p class="muted">${t('live.noCode')}</p>`}${needsApproval ? `<p class="muted warn-text">${t('live.approvalWarn')}</p>` : ''}${items.length ? '' : `<p class="muted warn-text">${t('live.noItemWarn')}</p>`}</div><div class="publish-qr-preview"><img src="${esc(qrPreviewPath(link || `${baseURL}/q/preview`, cfg))}" alt="${esc(t('live.qr'))}"><span>${esc(cfg.qr_style || 'rounded')}</span></div></div></div>`;
   const copyBtn = document.getElementById('copyPublishLive');
   if (copyBtn) copyBtn.onclick = () => copy(link);
   bindQRDownloadButtons(wrap);
@@ -915,6 +891,7 @@ function updateLivePublishSummary() {
 async function renderSettings() {
   setHeader(t('page.settings'), t('page.settingsDesc'), '', false);
   const res = await api('/api/admin/settings');
+  if(state.view !== 'settings') return;
   const st = res.data || {};
   state.me.settings = st;
   const smtpPasswordState = st.smtp_password_set ? t('settings.smtpSet') : t('settings.smtpUnset');
@@ -1028,9 +1005,30 @@ function bars(rows, key) {
 
 async function init() {
   applyTheme();
+  const navToggle = document.getElementById('navToggle');
+  const sidebar = document.querySelector('.sidebar');
+  const narrow = matchMedia('(max-width:980px)');
+  function toggleMenu(open) {
+    sidebar.classList.toggle('expanded',open);
+    navToggle.setAttribute('aria-expanded',String(open));
+    navToggle.querySelector('i').className = open ? 'ph ph-x' : 'ph ph-list';
+    document.querySelector('.main').inert=open;
+    document.documentElement.classList.toggle('menu-open',open);
+  }
+  navToggle.onclick = () => toggleMenu(!sidebar.classList.contains('expanded'));
+  narrow.addEventListener('change', () => toggleMenu(false));
+  document.addEventListener('click', e => {
+    if (sidebar.classList.contains('expanded') && !sidebar.contains(e.target)) toggleMenu(false);
+  });
+  document.addEventListener('keydown', e => {
+    if (e.key==='Escape' && sidebar.classList.contains('expanded')) { toggleMenu(false); navToggle.focus(); }
+  });
   document.getElementById('themeToggle')?.addEventListener('click', toggleTheme);
   document.getElementById('langToggle')?.addEventListener('click', toggleLocale);
-  document.querySelectorAll('.nav').forEach(btn => btn.addEventListener('click', () => setView(btn.dataset.view)));
+  document.querySelector('.sidebar nav').addEventListener('click', event => {
+    const btn = event.target.closest('.nav[data-view]');
+    if (btn) { toggleMenu(false); setView(btn.dataset.view); }
+  });
   refreshBtn.addEventListener('click', () => render());
   createBtn.addEventListener('click', () => { if (state.view === 'lives') openLiveEditor(); else openShortModal(); });
   document.querySelectorAll('[data-create-kind]').forEach(btn => btn.addEventListener('click', () => {
@@ -1050,9 +1048,18 @@ async function init() {
     }
   });
   modal.addEventListener('click', (e) => { if (e.target.closest('[data-close]')) closeModal(); });
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeModal(); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !document.querySelector('dialog[open]')) closeModal(); });
   try { await loadMe(); } catch (err) { toast(err.message || '账户信息加载失败'); }
-  document.querySelectorAll('.nav').forEach(b => b.classList.toggle('active', b.dataset.view === state.view));
+  window.userAdmin.init(state.me);
+  try { await window.workspace.init(); } catch (err) { toast(err.message,'error'); }
+  if (new URLSearchParams(location.search).has('billing')) {
+    state.view = 'saas:subscription';
+    history.replaceState(null,'',location.pathname);
+  }
+  const available = [...document.querySelectorAll('.nav[data-view]')].filter(b => !b.closest('[hidden]'));
+  if (!available.some(b => b.dataset.view === state.view)) state.view = 'dashboard';
+  localStorage.setItem('asl_view',state.view);
+  available.forEach(b => b.classList.toggle('active', b.dataset.view === state.view));
   await render();
 }
 

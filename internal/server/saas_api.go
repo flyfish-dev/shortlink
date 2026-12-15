@@ -104,6 +104,8 @@ func (s *Server) requirePlatformActor(w http.ResponseWriter, r *http.Request) (*
 
 func writeSaaSError(w http.ResponseWriter, err error) {
 	switch {
+	case errors.Is(err, store.ErrPaymentConflict):
+		writeJSON(w, http.StatusConflict, apiErr("payment_conflict", "套餐或订单状态已变更，请刷新后重试"))
 	case errors.Is(err, store.ErrNotFound):
 		writeJSON(w, http.StatusNotFound, apiErr("not_found", "资源不存在"))
 	case errors.Is(err, store.ErrTenantForbidden):
@@ -204,13 +206,28 @@ func (s *Server) handleSaaSManagement(w http.ResponseWriter, r *http.Request, pa
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "data": quota})
+	case path == "/saas/subscription/checkout" && r.Method == http.MethodPost:
+		s.paymentCheckout(w, r, ta)
 	case path == "/saas/subscription/requests" && r.Method == http.MethodGet:
 		items, err := s.store().ListSubscriptionRequests(r.Context(), ta.Tenant.ID, false)
 		if err != nil {
 			writeSaaSError(w, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "data": items})
+		info := map[string]any{"ok": true, "data": items, "methods": s.payments.methods()}
+		if ta.canManageMembers() {
+			for _, item := range items {
+				if item.Status != "awaiting_payment" {
+					continue
+				}
+				if o, err := s.store().ActiveOrder(r.Context(), ta.Tenant.ID, item.ID); err == nil {
+					info["checkout"] = map[string]any{"method": o.Method, "status": o.Status, "expires_at": o.Expires}
+				}
+				break
+			}
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		writeJSON(w, http.StatusOK, info)
 	case path == "/saas/subscription/requests" && r.Method == http.MethodPost:
 		if ta.role() != "owner" && ta.role() != "admin" {
 			writeJSON(w, http.StatusForbidden, apiErr("forbidden", "仅工作空间所有者或管理员可以申请套餐变更"))
@@ -273,11 +290,17 @@ func (s *Server) handleSaaSManagement(w http.ResponseWriter, r *http.Request, pa
 			return
 		}
 		action := normalizeReviewAction(p.Action, p.Status)
+		if !validDecision(w, action, p.Note, p.ContentVersion) {
+			return
+		}
 		if err := s.store().ReviewResourceTenant(r.Context(), ta.Tenant.ID, ta.Actor.Account.ID, parts[0], id, action, p.Note, p.IncludeItems, p.ContentVersion); err != nil {
 			writeSaaSError(w, err)
 			return
 		}
 		_ = s.store().AuditTenant(r.Context(), deviceIDFromContext(r.Context()), ta.Tenant.ID, "approval.tenant."+action, parts[0], &id, p.Note, util.ClientIP(r, s.cfg.TrustProxy))
+		if action == "reject" {
+			s.notifyReview(r, ta.Tenant.ID, parts[0], id, action, p.Note)
+		}
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 	case path == "/saas/approval-events" && r.Method == http.MethodGet:
 		resourceType := strings.TrimSpace(r.URL.Query().Get("resource_type"))
@@ -416,7 +439,7 @@ func (s *Server) handlePlatformManagement(w http.ResponseWriter, r *http.Request
 	case strings.HasPrefix(path, "/saas/platform/reviews/") && r.Method == http.MethodPost:
 		parts := splitPath(strings.TrimPrefix(path, "/saas/platform/reviews/"))
 		if len(parts) != 2 {
-			writeJSON(w, http.StatusBadRequest, apiErr("bad_path", "终审资源路径不正确"))
+			writeJSON(w, http.StatusBadRequest, apiErr("bad_path", "审批资源路径不正确"))
 			return
 		}
 		id, err := strconv.ParseInt(parts[1], 10, 64)
@@ -435,12 +458,33 @@ func (s *Server) handlePlatformManagement(w http.ResponseWriter, r *http.Request
 			return
 		}
 		action := normalizeReviewAction(p.Action, p.Status)
-		if err := s.store().ReviewResourcePlatform(r.Context(), actor.Account.ID, parts[0], id, action, p.Note, p.IncludeItems, p.ContentVersion); err != nil {
+		if !validDecision(w, action, p.Note, p.ContentVersion) {
+			return
+		}
+		tenantID, err := s.store().ResourceTenantID(r.Context(), parts[0], id)
+		if err != nil {
 			writeSaaSError(w, err)
 			return
 		}
-		tenantID, _ := s.store().ResourceTenantID(r.Context(), parts[0], id)
-		_ = s.store().AuditTenant(r.Context(), deviceIDFromContext(r.Context()), tenantID, "approval.platform."+action, parts[0], &id, p.Note, util.ClientIP(r, s.cfg.TrustProxy))
+		stage := "platform"
+		switch r.URL.Query().Get("stage") {
+		case "tenant_pending":
+			stage = "tenant"
+			err = s.store().ReviewResourceTenant(r.Context(), tenantID, actor.Account.ID, parts[0], id, action, p.Note, p.IncludeItems, p.ContentVersion)
+		case "", "platform_pending":
+			err = s.store().ReviewResourcePlatform(r.Context(), actor.Account.ID, parts[0], id, action, p.Note, p.IncludeItems, p.ContentVersion)
+		default:
+			writeJSON(w, 400, apiErr("stage", "审批阶段不正确"))
+			return
+		}
+		if err != nil {
+			writeSaaSError(w, err)
+			return
+		}
+		_ = s.store().AuditTenant(r.Context(), deviceIDFromContext(r.Context()), tenantID, "approval."+stage+"."+action, parts[0], &id, p.Note, util.ClientIP(r, s.cfg.TrustProxy))
+		if action == "reject" || stage == "platform" {
+			s.notifyReview(r, tenantID, parts[0], id, action, p.Note)
+		}
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 	case path == "/saas/platform/subscription-requests" && r.Method == http.MethodGet:
 		items, err := s.store().ListSubscriptionRequests(r.Context(), 0, true)
@@ -482,11 +526,15 @@ func (s *Server) handlePlatformManagement(w http.ResponseWriter, r *http.Request
 			return
 		}
 		action := normalizeReviewAction(p.Action, p.Status)
+		if !validDecision(w, action, p.Note, id) {
+			return
+		}
 		item, err := s.store().ReviewSubscriptionRequest(r.Context(), id, actor.Account.ID, action, p.Note)
 		if err != nil {
 			writeSaaSError(w, err)
 			return
 		}
+		_ = s.store().AuditTenant(r.Context(), deviceIDFromContext(r.Context()), item.TenantID, "subscription."+action, "subscription_change", &item.ID, p.Note, util.ClientIP(r, s.cfg.TrustProxy))
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "data": item})
 	case path == "/saas/platform/tenants" && r.Method == http.MethodGet:
 		limit, offset := pagination(r)
@@ -523,6 +571,26 @@ func (s *Server) handlePlatformManagement(w http.ResponseWriter, r *http.Request
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "data": items})
+	case strings.HasPrefix(path, "/saas/platform/plans/") && r.Method == http.MethodPatch:
+		id, err := strconv.ParseInt(strings.TrimPrefix(path, "/saas/platform/plans/"), 10, 64)
+		if err != nil || id < 1 {
+			writeJSON(w, http.StatusBadRequest, apiErr("bad_id", "套餐 ID 不正确"))
+			return
+		}
+		var p struct {
+			Previous int64 `json:"previous_cents"`
+			Amount   int64 `json:"price_cents"`
+		}
+		if !decodeBody(w, r, &p) {
+			return
+		}
+		if err = s.store().ChangePlanPrice(r.Context(), id, p.Previous, p.Amount); err != nil {
+			writeSaaSError(w, err)
+			return
+		}
+		detail := fmt.Sprintf("CNY cents: %d -> %d", p.Previous, p.Amount)
+		_ = s.store().Audit(r.Context(), deviceIDFromContext(r.Context()), "plan.price", "plan", &id, detail, util.ClientIP(r, s.cfg.TrustProxy))
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 	case strings.HasPrefix(path, "/saas/platform/plans/") && r.Method == http.MethodPut:
 		parts := splitPath(strings.TrimPrefix(path, "/saas/platform/plans/"))
 		if len(parts) != 1 {
@@ -776,6 +844,20 @@ func (s *Server) targetsFromPayload(raw []shortTargetPayload) ([]model.ShortLink
 	return out, nil
 }
 
+func (s *Server) writeTenantLiveQR(w http.ResponseWriter, r *http.Request, tenantID, id int64, status int) {
+	view, err := s.store().GetLiveQRForTenant(r.Context(), id, tenantID)
+	if err != nil {
+		writeSaaSError(w, err)
+		return
+	}
+	view.Items, err = s.store().ListLiveQRItems(r.Context(), id)
+	if err != nil {
+		writeSaaSError(w, err)
+		return
+	}
+	writeJSON(w, status, map[string]any{"ok": true, "data": view, "public_url": publicLiveURL(s.publicBaseURL(r), view.Code)})
+}
+
 func (s *Server) handleTenantLiveQRs(w http.ResponseWriter, r *http.Request, path string) {
 	ta, ok := s.requireTenantActor(w, r)
 	if !ok {
@@ -810,8 +892,7 @@ func (s *Server) handleTenantLiveQRs(w http.ResponseWriter, r *http.Request, pat
 			writeSaaSError(w, err)
 			return
 		}
-		view, _ := s.store().GetLiveQRForTenant(r.Context(), created.ID, ta.Tenant.ID)
-		writeJSON(w, http.StatusCreated, map[string]any{"ok": true, "data": view, "public_url": publicLiveURL(s.publicBaseURL(r), created.Code)})
+		s.writeTenantLiveQR(w, r, ta.Tenant.ID, created.ID, http.StatusCreated)
 		return
 	}
 	if path == "/live-qrs" || path == "/live-qrs/" {
@@ -857,8 +938,7 @@ func (s *Server) handleTenantLiveQRs(w http.ResponseWriter, r *http.Request, pat
 				writeSaaSError(w, err)
 				return
 			}
-			view, _ := s.store().GetLiveQRForTenant(r.Context(), created.ID, ta.Tenant.ID)
-			writeJSON(w, http.StatusCreated, map[string]any{"ok": true, "data": view, "public_url": publicLiveURL(s.publicBaseURL(r), created.Code)})
+			s.writeTenantLiveQR(w, r, ta.Tenant.ID, created.ID, http.StatusCreated)
 		default:
 			writeJSON(w, http.StatusMethodNotAllowed, apiErr("method", "method not allowed"))
 		}
@@ -869,16 +949,16 @@ func (s *Server) handleTenantLiveQRs(w http.ResponseWriter, r *http.Request, pat
 		writeJSON(w, http.StatusBadRequest, apiErr("bad_id", "活码 ID 不正确"))
 		return
 	}
+	if tail == "" && r.Method == http.MethodGet {
+		s.writeTenantLiveQR(w, r, ta.Tenant.ID, id, http.StatusOK)
+		return
+	}
 	current, err := s.store().GetLiveQRForTenant(r.Context(), id, ta.Tenant.ID)
 	if err != nil {
 		writeSaaSError(w, err)
 		return
 	}
 	switch {
-	case tail == "" && r.Method == http.MethodGet:
-		children, _ := s.store().ListLiveQRItems(r.Context(), id)
-		current.Items = children
-		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "data": current, "public_url": publicLiveURL(s.publicBaseURL(r), current.Code)})
 	case tail == "" && r.Method == http.MethodPut:
 		if !ta.canWrite() {
 			writeJSON(w, http.StatusForbidden, apiErr("forbidden", "当前角色不能修改活码"))
@@ -893,8 +973,7 @@ func (s *Server) handleTenantLiveQRs(w http.ResponseWriter, r *http.Request, pat
 			writeJSON(w, http.StatusBadRequest, apiErr("bad_request", err.Error()))
 			return
 		}
-		updated, err := s.store().UpdateLiveQR(r.Context(), id, in)
-		if err != nil {
+		if _, err := s.store().UpdateLiveQR(r.Context(), id, in); err != nil {
 			writeSaaSError(w, err)
 			return
 		}
@@ -902,7 +981,7 @@ func (s *Server) handleTenantLiveQRs(w http.ResponseWriter, r *http.Request, pat
 			writeSaaSError(w, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "data": updated, "public_url": publicLiveURL(s.publicBaseURL(r), updated.Code)})
+		s.writeTenantLiveQR(w, r, ta.Tenant.ID, id, http.StatusOK)
 	case tail == "bundle" && r.Method == http.MethodPut:
 		if !ta.canWrite() {
 			writeJSON(w, http.StatusForbidden, apiErr("forbidden", "当前角色不能修改活码"))
@@ -918,8 +997,7 @@ func (s *Server) handleTenantLiveQRs(w http.ResponseWriter, r *http.Request, pat
 			return
 		}
 		in.OwnerAccountID = current.OwnerAccountID
-		updated, err := s.store().SaveLiveQRBundle(r.Context(), id, in, items, p.DeleteItemIDs)
-		if err != nil {
+		if _, err := s.store().SaveLiveQRBundle(r.Context(), id, in, items, p.DeleteItemIDs); err != nil {
 			writeSaaSError(w, err)
 			return
 		}
@@ -927,7 +1005,7 @@ func (s *Server) handleTenantLiveQRs(w http.ResponseWriter, r *http.Request, pat
 			writeSaaSError(w, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "data": updated, "public_url": publicLiveURL(s.publicBaseURL(r), updated.Code)})
+		s.writeTenantLiveQR(w, r, ta.Tenant.ID, id, http.StatusOK)
 	case tail == "" && r.Method == http.MethodDelete:
 		if !ta.canWrite() {
 			writeJSON(w, http.StatusForbidden, apiErr("forbidden", "当前角色不能删除活码"))
@@ -1113,6 +1191,14 @@ func safeTenantSlug(slug, name string) string {
 		out = strings.Trim(out[:80], "-")
 	}
 	return out + "-" + strconv.FormatInt(time.Now().UnixNano()%1000000, 10)
+}
+
+func validDecision(w http.ResponseWriter, action, note string, version int64) bool {
+	if version <= 0 || (action != "reject" && action != "approve") || (action == "reject" && strings.TrimSpace(note) == "") || len([]rune(note)) > 2000 {
+		writeJSON(w, http.StatusBadRequest, apiErr("bad_review", "请检查审批版本、操作和驳回原因"))
+		return false
+	}
+	return true
 }
 
 func normalizeReviewAction(action, status string) string {

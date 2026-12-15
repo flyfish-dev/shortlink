@@ -69,6 +69,8 @@ type SubscriptionChangeRequest struct {
 	FromPlan    string     `json:"from_plan"`
 	ToPlanID    int64      `json:"to_plan_id"`
 	ToPlan      string     `json:"to_plan"`
+	Amount      int64      `json:"amount"`
+	Currency    string     `json:"currency"`
 	Status      string     `json:"status"`
 	Note        string     `json:"note"`
 	ReviewNote  string     `json:"review_note"`

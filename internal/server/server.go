@@ -37,6 +37,7 @@ func (a *actorInfo) IsAdmin() bool { return a != nil && a.Account != nil && a.Ac
 
 type Server struct {
 	cfg          config.Config
+	payments     *paymentGateway
 	storeValue   atomic.Value // stores *store.Store
 	auth         *auth.Manager
 	tpl          *template.Template
@@ -52,6 +53,7 @@ func New(cfg config.Config, st *store.Store) (*Server, error) {
 		return nil, err
 	}
 	srv := &Server{cfg: cfg, auth: auth.NewManager(cfg.AppSecret, cfg.SessionTTL, cfg.CookieSecure), tpl: t, assetVersion: strconv.FormatInt(time.Now().Unix(), 10)}
+	srv.payments = newPaymentGateway(cfg)
 	srv.setStore(st)
 	return srv, nil
 }
@@ -73,6 +75,7 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, http.StatusOK, map[string]any{"ok": true}) })
 	mux.HandleFunc("/favicon.svg", s.favicon)
 	mux.HandleFunc("/api/public/bootstrap", s.publicBootstrap)
+	mux.HandleFunc("POST /api/payments/{provider}/notify", s.paymentNotification)
 	mux.HandleFunc("/setup", s.setupPage)
 	mux.HandleFunc("/api/setup/test-db", s.setupTestDB)
 	mux.HandleFunc("/api/setup/install", s.setupInstall)
@@ -120,7 +123,12 @@ func (s *Server) loginPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	st := s.settings(r.Context())
-	s.render(w, r, "login.html", map[string]any{"AppName": st.AppName, "Settings": st})
+	s.render(w, r, "login.html", map[string]any{
+		"AppName": st.AppName, "Settings": st,
+		"MagicEnabled":   st.LoginMode != "one_click" && approvalSMTPReady(st),
+		"BrowserEnabled": st.LoginMode != "magic",
+		"GitHubEnabled":  s.githubOAuthConfigured(),
+	})
 }
 
 func (s *Server) adminPage(w http.ResponseWriter, r *http.Request) {

@@ -19,6 +19,7 @@ import (
 var (
 	ErrTenantForbidden      = errors.New("tenant access forbidden")
 	ErrQuotaExceeded        = errors.New("tenant quota exceeded")
+	ErrPaymentConflict      = errors.New("payment state conflict")
 	ErrSubscriptionInactive = errors.New("tenant subscription inactive")
 	ErrApprovalState        = errors.New("invalid approval state")
 	ErrNotPublished         = errors.New("resource version is not published")
@@ -410,6 +411,22 @@ func (s *Store) ListPlans(ctx context.Context, includeDisabled bool) ([]model.Pl
 	return out, rows.Err()
 }
 
+// Change only the advertised price. Existing quotes are immutable.
+func (s *Store) ChangePlanPrice(ctx context.Context, id, previous, amount int64) error {
+	if id <= 0 || amount < 1 || amount > 99999999 || previous == amount {
+		return ErrPaymentConflict
+	}
+	result, err := s.db.ExecContext(ctx, `UPDATE plans SET price_monthly_cents=?,updated_at=?
+		WHERE id=? AND code<>'free' AND currency='CNY' AND price_monthly_cents=?`, amount, now(), id, previous)
+	if err != nil {
+		return err
+	}
+	if n, err := result.RowsAffected(); err != nil || n != 1 {
+		return ErrPaymentConflict
+	}
+	return nil
+}
+
 func (s *Store) UpdatePlan(ctx context.Context, id int64, in model.Plan) (*model.Plan, error) {
 	if strings.TrimSpace(in.Name) == "" {
 		return nil, fmt.Errorf("plan name is required")
@@ -421,6 +438,13 @@ func (s *Store) UpdatePlan(ctx context.Context, id int64, in model.Plan) (*model
 	}
 	if in.Status != "active" && in.Status != "disabled" {
 		return nil, fmt.Errorf("invalid plan status")
+	}
+	var code string
+	if err := s.db.QueryRowContext(ctx, "SELECT code FROM plans WHERE id=?", id).Scan(&code); err != nil {
+		return nil, ErrNotFound
+	}
+	if strings.ToUpper(strings.TrimSpace(in.Currency)) != "CNY" || in.PriceMonthlyCents > 99999999 || (code == "free" && (in.PriceMonthlyCents != 0 || in.Status != "active")) || (code != "free" && in.PriceMonthlyCents < 1) {
+		return nil, ErrPaymentConflict
 	}
 	res, err := s.db.ExecContext(ctx, `UPDATE plans SET name=?,description=?,price_monthly_cents=?,currency=?,max_members=?,max_short_links=?,max_live_qrs=?,max_targets_per_link=?,monthly_visits=?,features_json=?,status=?,updated_at=? WHERE id=?`, strings.TrimSpace(in.Name), in.Description, in.PriceMonthlyCents, strings.ToUpper(strings.TrimSpace(in.Currency)), in.MaxMembers, in.MaxShortLinks, in.MaxLiveQRs, in.MaxTargetsPerLink, in.MonthlyVisits, in.FeaturesJSON, in.Status, now(), id)
 	if err != nil {
@@ -465,7 +489,24 @@ func scanSubscription(scanner interface{ Scan(...any) error }) (*model.TenantSub
 const subscriptionSelectSQL = `SELECT s.id,s.tenant_id,s.plan_id,p.code,p.name,s.status,s.provider,s.external_customer_id,s.external_subscription_id,s.current_period_start,s.current_period_end,s.cancel_at_period_end,s.trial_ends_at,s.created_at,s.updated_at FROM tenant_subscriptions s JOIN plans p ON p.id=s.plan_id`
 
 func (s *Store) GetTenantSubscription(ctx context.Context, tenantID int64) (*model.TenantSubscription, error) {
-	return scanSubscription(s.db.QueryRowContext(ctx, subscriptionSelectSQL+` WHERE s.tenant_id=?`, tenantID))
+	return effectiveSubscription(ctx, s.db, tenantID, "")
+}
+
+// Prepaid subscriptions revert to Free without mutating legacy manual grants.
+func effectiveSubscription(ctx context.Context, q interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}, tenantID int64, lock string) (*model.TenantSubscription, error) {
+	sub, err := scanSubscription(q.QueryRowContext(ctx, subscriptionSelectSQL+` WHERE s.tenant_id=?`+lock, tenantID))
+	if err != nil {
+		return nil, err
+	}
+	if (sub.Provider == "stripe" || sub.Provider == "h5zhifu") && sub.Status == "active" && sub.CurrentPeriodEnd != nil && !sub.CurrentPeriodEnd.After(now()) {
+		if err = q.QueryRowContext(ctx, "SELECT id,code,name FROM plans WHERE code='free'").Scan(&sub.PlanID, &sub.PlanCode, &sub.PlanName); err != nil {
+			return nil, err
+		}
+		sub.Provider, sub.CurrentPeriodStart, sub.CurrentPeriodEnd = "manual", sub.CurrentPeriodEnd, nil
+	}
+	return sub, nil
 }
 
 func subscriptionUsable(status string, periodEnd *time.Time, trialEnd *time.Time, n time.Time) bool {
@@ -521,7 +562,7 @@ func planAndSubscriptionTx(ctx context.Context, tx *sql.Tx, mode string, tenantI
 	if mode == "mysql" {
 		lock = " FOR UPDATE"
 	}
-	sub, err := scanSubscription(tx.QueryRowContext(ctx, subscriptionSelectSQL+` WHERE s.tenant_id=?`+lock, tenantID))
+	sub, err := effectiveSubscription(ctx, tx, tenantID, lock)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -598,25 +639,36 @@ func (s *Store) RequestPlanChange(ctx context.Context, tenantID, accountID, toPl
 		return nil, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	var fromPlanID int64
-	if err := tx.QueryRowContext(ctx, `SELECT plan_id FROM tenant_subscriptions WHERE tenant_id=?`+s.lockSuffix(), tenantID).Scan(&fromPlanID); err != nil {
+	sub, err := effectiveSubscription(ctx, tx, tenantID, s.lockSuffix())
+	if err != nil {
 		return nil, err
 	}
-	var active int
-	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM plans WHERE id=? AND status='active'`, toPlanID).Scan(&active); err != nil || active == 0 {
-		if err != nil {
-			return nil, err
-		}
-		return nil, ErrNotFound
-	}
-	if fromPlanID == toPlanID {
-		return nil, fmt.Errorf("tenant is already on this plan")
-	}
-	res, err := tx.ExecContext(ctx, `INSERT INTO subscription_change_requests(tenant_id,from_plan_id,to_plan_id,status,pending_guard,note,requested_by) VALUES(?,?,?,?,?,?,?)`, tenantID, fromPlanID, toPlanID, "pending", "pending", strings.TrimSpace(note), accountID)
+	fromPlanID := sub.PlanID
+	p, err := scanPlan(tx.QueryRowContext(ctx, planSelectSQL+` WHERE id=? AND status='active'`+s.lockSuffix(), toPlanID))
 	if err != nil {
-		return nil, fmt.Errorf("pending subscription request already exists: %w", err)
+		return nil, err
 	}
-	id, _ := res.LastInsertId()
+	if p.Currency != "CNY" || (p.Code != "free" && p.PriceMonthlyCents <= 0) || (fromPlanID == toPlanID && sub.CurrentPeriodEnd == nil) {
+		return nil, ErrPaymentConflict
+	}
+	var open int
+	if err = tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM subscription_change_requests WHERE tenant_id=? AND pending_guard='pending'", tenantID).Scan(&open); err != nil {
+		return nil, err
+	}
+	if open > 0 {
+		return nil, ErrPaymentConflict
+	}
+	res, err := tx.ExecContext(ctx, `INSERT INTO subscription_change_requests(tenant_id,from_plan_id,to_plan_id,status,pending_guard,note,review_note,requested_by) VALUES(?,?,?,?,?,?,?,?)`, tenantID, fromPlanID, toPlanID, "pending", "pending", strings.TrimSpace(note), "", accountID)
+	if err != nil {
+		return nil, err
+	}
+	id, err := res.LastInsertId()
+	if err != nil {
+		return nil, err
+	}
+	if _, err = tx.ExecContext(ctx, "INSERT INTO subscription_quotes(request_id,amount,currency) VALUES(?,?,?)", id, p.PriceMonthlyCents, p.Currency); err != nil {
+		return nil, err
+	}
 	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
@@ -627,7 +679,7 @@ func scanSubscriptionRequest(scanner interface{ Scan(...any) error }) (*model.Su
 	var r model.SubscriptionChangeRequest
 	var reviewedBy sql.NullInt64
 	var reviewedAt sql.NullTime
-	if err := scanner.Scan(&r.ID, &r.TenantID, &r.TenantName, &r.FromPlanID, &r.FromPlan, &r.ToPlanID, &r.ToPlan, &r.Status, &r.Note, &r.ReviewNote, &r.RequestedBy, &reviewedBy, &reviewedAt, &r.CreatedAt, &r.UpdatedAt); err != nil {
+	if err := scanner.Scan(&r.ID, &r.TenantID, &r.TenantName, &r.FromPlanID, &r.FromPlan, &r.ToPlanID, &r.ToPlan, &r.Amount, &r.Currency, &r.Status, &r.Note, &r.ReviewNote, &r.RequestedBy, &reviewedBy, &reviewedAt, &r.CreatedAt, &r.UpdatedAt); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrNotFound
 		}
@@ -642,7 +694,7 @@ func scanSubscriptionRequest(scanner interface{ Scan(...any) error }) (*model.Su
 	return &r, nil
 }
 
-const subscriptionRequestSelectSQL = `SELECT r.id,r.tenant_id,t.name,r.from_plan_id,pf.name,r.to_plan_id,pt.name,r.status,r.note,r.review_note,r.requested_by,r.reviewed_by,r.reviewed_at,r.created_at,r.updated_at FROM subscription_change_requests r JOIN tenants t ON t.id=r.tenant_id JOIN plans pf ON pf.id=r.from_plan_id JOIN plans pt ON pt.id=r.to_plan_id`
+const subscriptionRequestSelectSQL = `SELECT r.id,r.tenant_id,t.name,r.from_plan_id,pf.name,r.to_plan_id,pt.name,COALESCE(q.amount,pt.price_monthly_cents),COALESCE(q.currency,pt.currency),r.status,r.note,r.review_note,r.requested_by,r.reviewed_by,r.reviewed_at,r.created_at,r.updated_at FROM subscription_change_requests r JOIN tenants t ON t.id=r.tenant_id JOIN plans pf ON pf.id=r.from_plan_id JOIN plans pt ON pt.id=r.to_plan_id LEFT JOIN subscription_quotes q ON q.request_id=r.id`
 
 func (s *Store) GetSubscriptionRequest(ctx context.Context, id int64) (*model.SubscriptionChangeRequest, error) {
 	return scanSubscriptionRequest(s.db.QueryRowContext(ctx, subscriptionRequestSelectSQL+` WHERE r.id=?`, id))
@@ -682,25 +734,32 @@ func (s *Store) ReviewSubscriptionRequest(ctx context.Context, requestID, review
 		return nil, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	var tenantID, toPlanID int64
-	var status string
-	if err := tx.QueryRowContext(ctx, `SELECT tenant_id,to_plan_id,status FROM subscription_change_requests WHERE id=?`+s.lockSuffix(), requestID).Scan(&tenantID, &toPlanID, &status); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil, ErrNotFound
-		}
+	req, err := scanSubscriptionRequest(tx.QueryRowContext(ctx, subscriptionRequestSelectSQL+" WHERE r.id=?"+s.lockSuffix(), requestID))
+	if err != nil {
 		return nil, err
 	}
-	if status != "pending" {
+	if req.Status != "pending" {
 		return nil, ErrApprovalState
 	}
 	newStatus := "rejected"
+	var guard any
 	if action == "approve" {
-		newStatus = "approved"
-		if _, err := tx.ExecContext(ctx, `UPDATE tenant_subscriptions SET plan_id=?,status='active',provider='manual',current_period_start=?,current_period_end=NULL,cancel_at_period_end=0,updated_at=? WHERE tenant_id=?`, toPlanID, now(), now(), tenantID); err != nil {
+		p, err := scanPlan(tx.QueryRowContext(ctx, planSelectSQL+" WHERE id=? AND status='active'", req.ToPlanID))
+		if err != nil {
 			return nil, err
 		}
+		if req.Amount > 0 {
+			newStatus, guard = "awaiting_payment", "pending"
+		} else if p.Code == "free" && req.Amount == 0 {
+			newStatus = "approved"
+			if _, err = tx.ExecContext(ctx, `UPDATE tenant_subscriptions SET plan_id=?,status='active',provider='manual',current_period_start=?,current_period_end=NULL,cancel_at_period_end=0,updated_at=? WHERE tenant_id=?`, req.ToPlanID, now(), now(), req.TenantID); err != nil {
+				return nil, err
+			}
+		} else {
+			return nil, ErrPaymentConflict
+		}
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE subscription_change_requests SET status=?,pending_guard=NULL,review_note=?,reviewed_by=?,reviewed_at=?,updated_at=? WHERE id=?`, newStatus, strings.TrimSpace(note), reviewerID, now(), now(), requestID); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE subscription_change_requests SET status=?,pending_guard=?,review_note=?,reviewed_by=?,reviewed_at=?,updated_at=? WHERE id=?`, newStatus, guard, strings.TrimSpace(note), reviewerID, now(), now(), requestID); err != nil {
 		return nil, err
 	}
 	if err := tx.Commit(); err != nil {
@@ -1211,7 +1270,7 @@ func (s *Store) ReviewResourceTenant(ctx context.Context, tenantID, actorID int6
 	if len(expectedVersion) > 0 && expectedVersion[0] > 0 && version != expectedVersion[0] {
 		return fmt.Errorf("%w: content changed; reload the review details", ErrApprovalState)
 	}
-	if current != "tenant_pending" && current != "tenant_rejected" {
+	if current != "tenant_pending" && (current != "tenant_rejected" || len(expectedVersion) > 0) {
 		return fmt.Errorf("%w: expected tenant_pending, got %s", ErrApprovalState, current)
 	}
 	newStatus := "tenant_rejected"
@@ -1225,7 +1284,7 @@ func (s *Store) ReviewResourceTenant(ctx context.Context, tenantID, actorID int6
 		return err
 	}
 	if resourceType == "live_qr" && includeItems {
-		rows, err := tx.QueryContext(ctx, `SELECT id,content_version FROM live_qr_items WHERE live_qr_id=? AND approval_status IN ('tenant_pending','tenant_rejected')`, resourceID)
+		rows, err := tx.QueryContext(ctx, `SELECT id,content_version FROM live_qr_items WHERE live_qr_id=? AND approval_status='tenant_pending'`+s.lockSuffix(), resourceID)
 		if err != nil {
 			return err
 		}
@@ -1271,7 +1330,7 @@ func (s *Store) ReviewResourcePlatform(ctx context.Context, actorID int64, resou
 	if len(expectedVersion) > 0 && expectedVersion[0] > 0 && version != expectedVersion[0] {
 		return fmt.Errorf("%w: content changed; reload the review details", ErrApprovalState)
 	}
-	if current != "platform_pending" && current != "platform_rejected" {
+	if current != "platform_pending" && (current != "platform_rejected" || len(expectedVersion) > 0) {
 		return fmt.Errorf("%w: expected platform_pending, got %s", ErrApprovalState, current)
 	}
 	newStatus := "platform_rejected"
@@ -1287,7 +1346,7 @@ func (s *Store) ReviewResourcePlatform(ctx context.Context, actorID int64, resou
 		return err
 	}
 	if resourceType == "live_qr" && includeItems {
-		rows, err := tx.QueryContext(ctx, `SELECT id,content_version,approval_status FROM live_qr_items WHERE live_qr_id=?`, resourceID)
+		rows, err := tx.QueryContext(ctx, `SELECT id,content_version,approval_status FROM live_qr_items WHERE live_qr_id=?`+s.lockSuffix(), resourceID)
 		if err != nil {
 			return err
 		}
@@ -1308,7 +1367,7 @@ func (s *Store) ReviewResourcePlatform(ctx context.Context, actorID int64, resou
 			return err
 		}
 		for _, item := range items {
-			if item.status != "platform_pending" && item.status != "platform_rejected" {
+			if item.status != "platform_pending" {
 				continue
 			}
 			if err := updateReviewStateTx(ctx, tx, "live_qr_item", item.id, newStatus, approved, note); err != nil {
@@ -1333,6 +1392,11 @@ func (s *Store) ListApprovalQueue(ctx context.Context, tenantID int64, stage str
 	}
 	whereTenant := ""
 	args := []any{stage}
+	filter := "x.approval_status=?"
+	if platform && stage == "all_pending" {
+		filter = "x.approval_status IN ('tenant_pending','platform_pending')"
+		args = nil
+	}
 	if !platform {
 		whereTenant = " AND x.tenant_id=?"
 		args = append(args, tenantID)
@@ -1341,7 +1405,7 @@ func (s *Store) ListApprovalQueue(ctx context.Context, tenantID int64, stage str
 		`SELECT tenant_id,'short_link' resource_type,id resource_id,code,title,approval_status,content_version,owner_account_id,updated_at FROM short_links ` +
 		`UNION ALL SELECT tenant_id,'live_qr' resource_type,id resource_id,code,title,approval_status,content_version,owner_account_id,updated_at FROM live_qrs ` +
 		`UNION ALL SELECT l.tenant_id,'live_qr_item',i.id,l.code,i.title,i.approval_status,i.content_version,l.owner_account_id,i.updated_at FROM live_qr_items i JOIN live_qrs l ON l.id=i.live_qr_id WHERE i.approval_status<>l.approval_status` +
-		`) x JOIN tenants t ON t.id=x.tenant_id WHERE x.approval_status=?` + whereTenant + ` ORDER BY x.updated_at ASC LIMIT 500`
+		`) x JOIN tenants t ON t.id=x.tenant_id WHERE ` + filter + whereTenant + ` ORDER BY x.updated_at ASC,x.resource_type,x.resource_id LIMIT 500`
 	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err

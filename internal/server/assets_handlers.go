@@ -19,12 +19,16 @@ func (s *Server) favicon(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) publicBootstrap(w http.ResponseWriter, r *http.Request) {
 	st := s.settings(r.Context())
+	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":                  true,
-		"installed":           st.Installed,
-		"settings":            st,
-		"database_mode":       s.cfg.DatabaseMode,
-		"sqlite_path":         s.cfg.SQLitePath,
+		"ok":        true,
+		"installed": st.Installed,
+		"settings": map[string]string{
+			"app_name":       st.AppName,
+			"app_name_zh":    st.AppNameZH,
+			"app_name_en":    st.AppNameEN,
+			"default_locale": st.DefaultLocale,
+		},
 		"base_url":            s.publicBaseURL(r),
 		"github_auth_enabled": s.githubOAuthConfigured(),
 	})

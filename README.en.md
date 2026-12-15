@@ -19,7 +19,7 @@
 <p align="center">
   <a href="https://github.com/flyfish-dev/shortlink/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/flyfish-dev/shortlink/ci.yml?branch=main&style=flat-square&label=CI"></a>
   <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-AGPL--3.0--only-5A31F4?style=flat-square"></a>
-  <img alt="Go" src="https://img.shields.io/badge/Go-1.23+-00ADD8?style=flat-square&logo=go&logoColor=white">
+  <img alt="Go" src="https://img.shields.io/badge/Go-1.24+-00ADD8?style=flat-square&logo=go&logoColor=white">
   <img alt="Docker" src="https://img.shields.io/badge/Docker-ready-2496ED?style=flat-square&logo=docker&logoColor=white">
   <a href="https://s.flyfish.dev"><img alt="Production" src="https://img.shields.io/badge/production-s.flyfish.dev-111827?style=flat-square"></a>
 </p>
@@ -37,7 +37,7 @@
 
 ![AI Shortlink modern admin console demo](docs/assets/ai-shortlink-demo.gif)
 
-The recording comes from a real instance and moves through the operations dashboard, compact short-link actions, live QR entry configuration, QR pools, and SVG / PNG / WEBP publishing. The current production build is available at [s.flyfish.dev](https://s.flyfish.dev).
+This local demo shows the dashboard, short-link actions, live QR editing and export, content review, plan comparisons and checkout options. See [s.flyfish.dev](https://s.flyfish.dev) for the deployed version.
 
 ## Why AI Shortlink
 
@@ -66,7 +66,8 @@ The current release focuses on dependable link infrastructure. **It does not cal
 | Short links | Custom codes, redirect types, schedules, visit limits, fallback URLs, QR codes, analytics |
 | Live QR operations | Stable entry, multi-code pools, ordering, weights, rotation strategies, transactional saves |
 | Branded QR codes | classic / rounded / dots, colors, center logo, live preview, SVG / PNG / WEBP export |
-| Team workflow | Multi-user ownership, admin review, approval/rejection email, audit records |
+| Team workflow | Workspace roles, two-stage review, QR item review, email notifications and audit history |
+| [Plans and billing](docs/payments.md) | Usage and limits, locked quotes, admin pricing, Stripe Checkout and WeChat Pay (H5Zhifu) |
 | Authentication | Magic Link, GitHub OAuth, trusted-browser login, recovery key, account status controls |
 | Analytics | 30-day trends, unique IPs, device/browser breakdowns, display and long-press intent events |
 | Deployment | Docker, Linux amd64 binary, Render, SQLite, MySQL / MariaDB |
@@ -85,7 +86,7 @@ docker compose up -d --build
 
 Open `http://localhost:8080/setup` and complete the setup wizard. Runtime data is stored in a Docker volume.
 
-For local builds, install Go 1.23+, a C compiler, and SQLite3 development headers:
+For local builds, install Go 1.24+, a C compiler, and SQLite3 development headers:
 
 ```bash
 make test

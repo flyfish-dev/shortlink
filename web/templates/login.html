@@ -4,7 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{{.AppName}} · Login</title>
-  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="/favicon.svg?v={{.AssetVersion}}" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/assets/brand-180.png?v={{.AssetVersion}}">
   <link rel="stylesheet" href="/assets/styles.css?v={{.AssetVersion}}">
   <link rel="stylesheet" href="/assets/vendor/phosphor/regular/style.css?v=2.1.2">
   <link rel="stylesheet" href="/assets/vendor/phosphor/duotone/style.css?v=2.1.2">
@@ -13,15 +14,8 @@
 <body class="login-body">
   <main class="login-shell">
     <section class="login-brand-panel" aria-labelledby="appName">
-      <img class="brand-logo login-logo" src="/assets/brand.svg" alt="">
-      <p class="login-kicker" data-i18n="login.kicker">Professional link and live QR operations</p>
+      <img class="brand-logo login-logo" src="/assets/brand.svg?v={{.AssetVersion}}" alt="">
       <h1 id="appName">{{.AppName}}</h1>
-      <p class="muted" data-i18n="login.desc">Sign in quickly with email Magic Link. Bound browsers can still enter in one click.</p>
-      <div class="auth-highlights" aria-label="Product capabilities">
-        <span data-i18n="login.highlightMagic">One-time Magic Link</span>
-        <span data-i18n="login.highlightReview">Approval workflow</span>
-        <span data-i18n="login.highlightQR">Live QR operations</span>
-      </div>
     </section>
 
     <section class="login-card auth-card" aria-label="Login form">
@@ -31,39 +25,35 @@
       </div>
 
       <div class="login-card-head">
-        <p class="login-kicker" data-i18n="login.secureAccess">Secure access</p>
         <h2 data-i18n="login.cardTitle">Sign in to console</h2>
-        <p class="muted" data-i18n="login.cardDesc">Use a verified email link or a trusted browser session to enter the admin console.</p>
       </div>
 
-      <section class="login-section" id="magicSection">
-      <h3 data-i18n="login.magicTitle">Email Magic Link</h3>
+      <section class="login-section" id="magicSection"{{if not .MagicEnabled}} hidden{{end}}>
       <p class="muted" id="magicHint" data-i18n="login.magicHint">Enter your email. A one-time login link valid for 15 minutes will be sent. New emails create a regular user account.</p>
       <label class="field">
         <span data-i18n="settings.email">Email</span>
         <input id="magicEmail" type="email" autocomplete="email" placeholder="you@example.com">
       </label>
       <button id="magicBtn" class="primary full icon-label-button"><i class="ph ph-paper-plane-tilt" aria-hidden="true"></i><span data-i18n="login.sendMagic">Send login link</span></button>
-      <p id="magicMsg" class="message"></p>
+      <p id="magicMsg" class="message" role="status"></p>
     </section>
 
-    <section class="login-section oauth-section" id="githubOAuthSection" hidden>
+    <section class="login-section oauth-section" id="githubOAuthSection"{{if not .GitHubEnabled}} hidden{{end}}>
       <a class="button github-login full" href="/auth/github/start">
         <span class="github-source-icon" aria-hidden="true"></span>
         <span data-i18n="login.github">Continue with GitHub</span>
       </a>
     </section>
 
-    <div class="divider"><span data-i18n="login.or">or</span></div>
+    {{if and .BrowserEnabled (or .MagicEnabled .GitHubEnabled)}}<div class="divider"><span data-i18n="login.or">or</span></div>{{end}}
 
-    <section class="login-section" id="oneClickSection">
-      <button id="loginBtn" class="ghost full icon-label-button"><i class="ph ph-browser" aria-hidden="true"></i><span data-i18n="login.oneClick">Enter with this browser</span></button>
-      <p class="muted small" data-i18n="login.oneClickHint">Direct access only works for a bound browser. Use Magic Link or recovery key on new devices.</p>
+    <section class="login-section" id="oneClickSection"{{if not .BrowserEnabled}} hidden{{end}}>
+      <button id="loginBtn" class="{{if or .MagicEnabled .GitHubEnabled}}ghost{{else}}primary{{end}} full icon-label-button"><i class="ph ph-browser" aria-hidden="true"></i><span data-i18n="login.oneClick">Enter with this browser</span></button>
       <p id="msg" class="message"></p>
     </section>
 
-    <div class="recover-panel" id="recoverPanel" hidden>
-      <div class="divider"><span data-i18n="login.recover">Recover access</span></div>
+    <details class="recover-panel" id="recoverPanel"{{if not (or .MagicEnabled .GitHubEnabled .BrowserEnabled)}} open{{end}}>
+      <summary data-i18n="login.recover">Recover access</summary>
       <p class="muted" data-i18n="login.recoverHint">If cookies or device tokens are lost, paste the recovery key saved in the dashboard.</p>
       <label class="field">
         <span data-i18n="login.recoveryKey">Recovery key</span>
@@ -71,25 +61,23 @@
       </label>
       <button id="recoverBtn" class="ghost full icon-label-button"><i class="ph ph-key" aria-hidden="true"></i><span data-i18n="login.recoverBtn">Login with recovery key</span></button>
       <p id="recoverMsg" class="message"></p>
-    </div>
+    </details>
     <a class="source-link github-source" href="https://github.com/flyfish-dev/shortlink" target="_blank" rel="license noopener" aria-label="View source code on GitHub"><span class="github-source-icon" aria-hidden="true"></span><span>GitHub</span></a>
     <p class="site-copyright">Copyright © 2026 Flyfish Dev. AI Shortlink is open source under <a href="https://github.com/flyfish-dev/shortlink/blob/main/LICENSE" target="_blank" rel="license noopener">AGPL-3.0-only</a>.</p>
     </section>
   </main>
   <script>
     const I18N = { en: {
-      'login.kicker':'Professional link and live QR operations','login.highlightMagic':'One-time Magic Link','login.highlightReview':'Approval workflow','login.highlightQR':'Live QR operations','login.secureAccess':'Secure access','login.cardTitle':'Sign in to console','login.cardDesc':'Use a verified email link or a trusted browser session to enter the admin console.',
-      'login.desc':'Sign in quickly with email Magic Link. Bound browsers can still enter in one click.',
-      'login.magicTitle':'Email Magic Link','login.magicHint':'Enter your email. A one-time login link valid for 15 minutes will be sent. New emails create a regular user account.',
-      'login.sendMagic':'Send login link','login.github':'Continue with GitHub','login.or':'or','login.oneClick':'Enter with this browser','login.oneClickHint':'Direct access only works for a bound browser. Use Magic Link or recovery key on new devices.',
+      'login.cardTitle':'Sign in to console',
+      'login.magicHint':'Enter your email. A one-time login link valid for 15 minutes will be sent. New emails create a regular user account.',
+      'login.sendMagic':'Send login link','login.github':'Continue with GitHub','login.or':'or','login.oneClick':'Enter with this browser',
       'login.recover':'Recover access','login.recoverHint':'If cookies or device tokens are lost, paste the recovery key saved in the dashboard.','login.recoveryKey':'Recovery key','login.recoverBtn':'Login with recovery key','settings.email':'Email',
-      'msg.checking':'Checking browser token...','msg.sending':'Sending login link...','msg.binding':'Binding this browser...','msg.smtpMissing':'SMTP is not configured. Use a bound browser or recovery key.','msg.magicOnly':'System login mode is Magic Link.','msg.oneClickOnly':'System login mode is browser one-click.'
+      'msg.checking':'Checking browser token...','msg.sending':'Sending login link...','msg.binding':'Binding this browser...'
     }, zh: {
-      'login.kicker':'专业短链与活码运营控制台','login.highlightMagic':'一次性 Magic Link','login.highlightReview':'内容审核流程','login.highlightQR':'活码运营维护','login.secureAccess':'安全访问','login.cardTitle':'登录控制台','login.cardDesc':'使用已验证的邮箱链接，或通过可信浏览器会话进入后台。',
-      'login.desc':'使用邮箱 Magic Link 快速登录；已绑定浏览器仍可一键进入。',
-      'login.magicTitle':'邮箱 Magic Link','login.magicHint':'输入邮箱，系统会发送 15 分钟有效的一次性登录链接。新邮箱会创建普通用户账户。',
-      'login.sendMagic':'发送登录链接','login.github':'使用 GitHub 登录','login.or':'或','login.oneClick':'使用本浏览器进入','login.oneClickHint':'仅已绑定浏览器可直接进入；新设备请使用 Magic Link 或恢复 Key。','login.recover':'恢复访问','login.recoverHint':'如果 Cookie 或设备令牌丢失，请粘贴控制台保存的恢复 Key。','login.recoveryKey':'恢复 Key','login.recoverBtn':'使用恢复 Key 登录','settings.email':'邮箱',
-      'msg.checking':'正在检查浏览器令牌...','msg.sending':'正在发送登录链接...','msg.binding':'正在绑定当前浏览器...','msg.smtpMissing':'SMTP 尚未配置。请使用已绑定浏览器或恢复 Key。','msg.magicOnly':'系统登录模式为 Magic Link。','msg.oneClickOnly':'系统登录模式为浏览器一键登录。'
+      'login.cardTitle':'登录控制台',
+      'login.magicHint':'输入邮箱，系统会发送 15 分钟有效的一次性登录链接。新邮箱会创建普通用户账户。',
+      'login.sendMagic':'发送登录链接','login.github':'使用 GitHub 登录','login.or':'或','login.oneClick':'使用本浏览器进入','login.recover':'恢复访问','login.recoverHint':'如果 Cookie 或设备令牌丢失，请粘贴控制台保存的恢复密钥。','login.recoveryKey':'恢复密钥','login.recoverBtn':'使用恢复密钥登录','settings.email':'邮箱',
+      'msg.checking':'正在检查浏览器令牌...','msg.sending':'正在发送登录链接...','msg.binding':'正在绑定当前浏览器...'
     }};
     const detectLang = () => (localStorage.getItem('asl_lang') || navigator.language || 'zh').toLowerCase().startsWith('zh') ? 'zh' : 'en';
     let lang = detectLang();
@@ -113,7 +101,6 @@
     const magicBtn = document.getElementById('magicBtn');
     const magicMsg = document.getElementById('magicMsg');
     const magicEmail = document.getElementById('magicEmail');
-    const githubOAuthSection = document.getElementById('githubOAuthSection');
 
     fetch('/api/public/bootstrap').then(r => r.json()).then(data => {
       const st = data.settings || {};
@@ -124,20 +111,18 @@
       } else {
         syncAppName();
       }
-      if (st.login_mode === 'magic') msg.textContent = t('msg.magicOnly');
-      if (st.login_mode === 'one_click') magicMsg.textContent = t('msg.oneClickOnly');
-      if (!st.smtp_enabled || !st.smtp_password_set) magicMsg.textContent = t('msg.smtpMissing');
-      githubOAuthSection.hidden = !data.github_auth_enabled;
     }).catch(() => {});
 
     magicBtn.addEventListener('click', async () => {
       const email = magicEmail.value;
+      magicMsg.classList.remove('ok');
       magicMsg.textContent = t('msg.sending');
       magicBtn.disabled = true;
       try {
         const res = await fetch('/auth/magic/request', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ email }) });
         const data = await res.json();
         if (!res.ok || !data.ok) throw new Error(data.message || 'Send failed');
+        magicMsg.classList.add('ok');
         magicMsg.textContent = data.message || 'OK';
       } catch (err) { magicMsg.textContent = err.message; }
       finally { magicBtn.disabled = false; magicBtn.querySelector('span').textContent = t('login.sendMagic'); }
@@ -153,7 +138,7 @@
         location.href = data.redirect || '/admin';
       } catch (err) {
         msg.textContent = err.message;
-        recoverPanel.hidden = false;
+        recoverPanel.open = true;
         btn.disabled = false;
       }
     });

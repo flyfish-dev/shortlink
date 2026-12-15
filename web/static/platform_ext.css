@@ -1,6 +1,6 @@
 .qr-style-card {
   border: 1px solid var(--border);
-  border-radius: 18px;
+  border-radius: var(--radius, 7px);
   padding: 16px;
   background: var(--surface-soft);
   display: grid;
@@ -11,7 +11,7 @@
   width: 72px;
   height: 72px;
   border: 1px solid var(--border);
-  border-radius: 18px;
+  border-radius: var(--radius, 7px);
   display: grid;
   place-items: center;
   overflow: hidden;
@@ -19,5 +19,5 @@
 [hidden].admin-only { display: none !important; }
 @media (max-width: 720px) {
   .qr-style-card { padding: 14px; }
-  .qr-preview-box { width: 64px; height: 64px; border-radius: 16px; }
+  .qr-preview-box { width: 64px; height: 64px; border-radius: var(--radius, 7px); }
 }

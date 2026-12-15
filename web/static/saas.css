@@ -1,27 +1,27 @@
-.saas-workspace-switcher{display:grid;gap:6px;margin:0 14px 12px;padding:12px;border:1px solid var(--line,#e5e7eb);border-radius:12px;background:var(--panel,#fff)}
-.saas-workspace-switcher span{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted,#64748b)}
+.saas-workspace-switcher{display:grid;gap:6px;margin:0 14px 12px;padding:12px;border:1px solid var(--line,#e5e7eb);border-radius: var(--radius, 7px);background:var(--panel,#fff)}
+.saas-workspace-switcher span{font-size:11px;font-weight:700;letter-spacing:0;text-transform:uppercase;color:var(--muted,#64748b)}
 .saas-workspace-switcher select{width:100%;min-width:0;border:0;background:transparent;color:inherit;font:inherit;font-weight:650;outline:none}
 .saas-page{display:grid;gap:18px}.saas-grid{display:grid;gap:18px}.saas-grid.two{grid-template-columns:repeat(2,minmax(0,1fr))}.saas-card{padding:20px}.saas-card.selected{outline:2px solid var(--accent,#2563eb)}
 .saas-card-head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;margin-bottom:16px}.saas-card-head h2,.saas-card h2{margin:4px 0 0;font-size:20px}.saas-card-head small,.saas-card small{display:block;color:var(--muted,#64748b)}
 .saas-definition{display:grid;gap:10px;margin:0}.saas-definition div{display:flex;justify-content:space-between;gap:16px}.saas-definition dt{color:var(--muted,#64748b)}.saas-definition dd{margin:0;font-weight:650;text-align:right}
-.saas-tenant-list{display:grid;gap:8px}.saas-tenant-item{display:flex;align-items:center;justify-content:space-between;gap:14px;width:100%;padding:12px 14px;border:1px solid var(--line,#e5e7eb);border-radius:10px;background:transparent;color:inherit;text-align:left}.saas-tenant-item.active{border-color:var(--accent,#2563eb);box-shadow:0 0 0 1px var(--accent,#2563eb)}.saas-tenant-item span{color:var(--muted,#64748b);font-size:12px}
+.saas-tenant-list{display:grid;gap:8px}.saas-tenant-item{display:flex;align-items:center;justify-content:space-between;gap:14px;width:100%;padding:12px 14px;border:1px solid var(--line,#e5e7eb);border-radius: var(--radius, 7px);background:transparent;color:inherit;text-align:left}.saas-tenant-item.active{border-color:var(--accent,#2563eb);box-shadow:0 0 0 1px var(--accent,#2563eb)}.saas-tenant-item span{color:var(--muted,#64748b);font-size:12px}
 .saas-table-wrap{overflow:auto}.saas-table-wrap table{width:100%;border-collapse:collapse}.saas-table-wrap th,.saas-table-wrap td{padding:12px;border-bottom:1px solid var(--line,#e5e7eb);text-align:left;vertical-align:middle;white-space:nowrap}.saas-table-wrap td small{display:block;margin-top:3px}.saas-table-wrap .danger{margin-left:6px}
 .saas-plan-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}.saas-plan-grid ul{padding-left:18px;color:var(--muted,#64748b);line-height:1.9}.saas-price{display:block;margin:14px 0;font-size:18px}
 .saas-quota-row{display:grid;gap:7px;margin-top:14px}.saas-quota-row>div:first-child{display:flex;justify-content:space-between;gap:12px;font-size:13px}.saas-quota-row span{color:var(--muted,#64748b)}.saas-meter{height:7px;border-radius:999px;background:var(--line,#e5e7eb);overflow:hidden}.saas-meter i{display:block;height:100%;border-radius:inherit;background:var(--accent,#2563eb)}
-.saas-target-editor{display:grid;gap:16px}.saas-target-head,.saas-target-row{display:grid;grid-template-columns:1fr 2.2fr .8fr .7fr .8fr .9fr 38px;gap:8px;align-items:center}.saas-target-head{padding:0 4px;color:var(--muted,#64748b);font-size:12px}.saas-target-row input,.saas-target-row select{min-width:0;width:100%;padding:9px;border:1px solid var(--line,#e5e7eb);border-radius:8px;background:var(--panel,#fff);color:inherit}.modal-card.wide{width:min(1180px,calc(100vw - 32px))}
+.saas-target-editor{display:grid;gap:16px}.saas-target-head,.saas-target-row{display:grid;grid-template-columns:1fr 2.2fr .8fr .7fr .8fr .9fr 38px;gap:8px;align-items:center}.saas-target-head{padding:0 4px;color:var(--muted,#64748b);font-size:12px}.saas-target-row input,.saas-target-row select{min-width:0;width:100%;padding:9px;border:1px solid var(--line,#e5e7eb);border-radius: var(--radius, 7px);background:var(--panel,#fff);color:inherit}.modal-card.wide{width:min(1180px,calc(100vw - 32px))}
 @media(max-width:1050px){.saas-plan-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.saas-target-head{display:none}.saas-target-row{grid-template-columns:1fr 1fr}.saas-target-row [data-field="url"]{grid-column:1/-1}.saas-target-row [data-remove-target]{justify-self:end}}
 @media(max-width:760px){.saas-grid.two,.saas-plan-grid{grid-template-columns:1fr}.saas-card{padding:15px}.saas-target-row{grid-template-columns:1fr}.saas-target-row [data-field="url"]{grid-column:auto}.saas-table-wrap table{min-width:720px}}
 
 .saas-review-section { min-width: 0; padding: 4px 0 20px; border-bottom: 1px solid var(--line); }
 .saas-review-section h2 { font-size: 18px; }
-.saas-review-table { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+.saas-review-table { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius, 7px); }
 .saas-review-table td { height: auto; }
 .saas-review-table td:first-child { max-width: 320px; white-space: normal; overflow-wrap: anywhere; }
 .saas-review-table .saas-review-note-cell { max-width: 300px; white-space: normal; overflow-wrap: anywhere; }
 .saas-review-table td:last-child { width: 1%; }
 .saas-review-table button { min-height: 36px; height: 36px; padding: 0 12px; font-size: 13px; white-space: nowrap; }
 .saas-review-table .saas-review-empty { padding: 36px; text-align: center; color: var(--muted); }
-.saas-review-dialog { width: min(920px, calc(100vw - 40px)); max-width: none; height: min(850px, calc(100dvh - 48px)); max-height: none; padding: 0; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--text); overflow: hidden; box-shadow: var(--shadow-lg); }
+.saas-review-dialog { width: min(920px, calc(100vw - 40px)); max-width: none; height: min(850px, calc(100dvh - 48px)); max-height: none; padding: 0; border: 1px solid var(--line); border-radius: var(--radius, 7px); background: var(--panel); color: var(--text); overflow: hidden; box-shadow: var(--shadow-lg); }
 .saas-review-dialog[open] { display: flex; flex-direction: column; }
 .saas-review-dialog::backdrop { background: rgba(16, 24, 40, .55); }
 .saas-review-header { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 16px 24px; border-bottom: 1px solid var(--line); }
@@ -90,3 +90,150 @@
   .saas-plan-comparison table { min-width: 0; }
   .saas-plan-comparison th, .saas-plan-comparison td { padding: 9px 8px; font-size: 12px; }
 }
+
+/* Approval inbox and prepaid subscriptions */
+.queue, .billing { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
+.queue-bar, .billing header, .payment-actions, .pay-methods, .tenant-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.queue h2, .billing h2, .plan h3 { margin: 0; font-size: 16px; font-weight: 650; }
+.queue-tabs { display: flex; gap: 18px; max-width: 100%; overflow-x: auto; }
+.queue-tabs button {
+  flex: none;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  color: var(--muted);
+  box-shadow: none;
+  padding: 10px 1px;
+}
+.queue-tabs button[aria-pressed="true"] { color: var(--primary); border-color: currentColor; }
+.queue-tabs span { font-size: 12px; font-variant-numeric: tabular-nums; }
+.queue-search { position: relative; display: flex; align-items: center; min-width: 210px; }
+.queue-search i { position: absolute; left: 10px; color: var(--muted); }
+.queue-search input[type=search] { width: 100%; padding-left: 32px; }
+.inbox-list { background: var(--panel); border-block: 1px solid var(--line); }
+.review-panel .inbox-list { border: 0; }
+.inbox-list > * + * { border-top: 1px solid var(--line); }
+.inbox-list .inbox-row {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 32px minmax(0,1.8fr) minmax(0,1fr) 110px 158px auto;
+  gap: 14px;
+  align-items: center;
+  justify-items: start;
+  background: transparent;
+  color: var(--text);
+  border-width: 0;
+  border-radius: 0;
+  font-size: 13px;
+  font-weight: 450;
+  text-align: left;
+  padding: 11px 16px;
+  line-height: 1.45;
+  white-space: normal;
+  box-shadow: none;
+  transform: none;
+}
+.inbox-list .inbox-row + .inbox-row { border-top: 1px solid var(--line); }
+.inbox-list .inbox-row:hover { background: var(--panel-soft); color: var(--text); transform: none; }
+.inbox-symbol, .queue-empty { display: grid; place-items: center; }
+.inbox-symbol { height: 32px; width: 32px; background: var(--primary-soft); color: var(--primary); border-radius: var(--control-radius); font-size: 19px; }
+.inbox-symbol.qr-code { color: var(--good); background: var(--good-soft); }
+.inbox-symbol.credit-card { color: var(--warn); background: var(--warn-soft); }
+.inbox-title { display: grid; gap: 2px; width: 100%; min-width: 0; }
+.inbox-title > *, .inbox-tenant, .tenant-line strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; min-width: 0; }
+.inbox-title strong, .bill-row strong { font-weight: 600; }
+.inbox-title small, .inbox-row time, .bill-row small, .bill-row time, .billing header span, .billing small, .bill-summary span {
+  font-size: 12px;
+  color: var(--muted);
+  font-weight: 450;
+}
+.inbox-action { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; color: var(--primary); font-weight: 600; }
+.phase { display: inline-flex; justify-self: start; align-items: center; padding: 3px 7px; border-radius: 4px; background: var(--panel-muted); color: var(--muted); white-space: nowrap; font-size: 12px; font-weight: 550; }
+.phase.tenant_pending, .phase.awaiting_payment, .phase.pending { background: var(--warn-soft); color: var(--warn); }
+.phase.platform_pending { color: var(--primary); background: var(--primary-soft); }
+.phase.approved { color: var(--good); background: var(--good-soft); }
+.phase.rejected { color: var(--bad); background: var(--bad-soft); }
+.queue-empty { padding: 40px 12px; gap: 8px; color: var(--muted); font-size: 13px; }
+.queue-empty i { color: var(--good); font-size: 26px; }
+.tenant-line, .bill-row { padding: 12px 16px; font-size: 13px; overflow-wrap: anywhere; }
+.tenant-line strong { flex: 1; }
+.billing header { margin-top: 6px; }
+.usage-band, .plan-grid, .bill-row { display: grid; align-items: center; gap: 16px; }
+.usage-band { grid-template-columns: 1.1fr repeat(4,minmax(0,1fr)); padding: 16px; background: var(--panel); border-block: 1px solid var(--line); }
+.usage-band h2 { font-size: 20px; }
+.usage-band .saas-quota-row { margin: 0; gap: 10px; }
+.usage-band .saas-quota-row > div:first-child { flex-wrap: wrap; gap: 4px; font-size: 12px; }
+.usage-band .saas-meter { height: 5px; background: var(--panel-muted); }
+.usage-band .saas-meter i { background: var(--primary); }
+.plan-grid { grid-template-columns: repeat(4,minmax(0,1fr)); gap: 12px; align-items: stretch; }
+.plan { display: flex; flex-direction: column; gap: 12px; padding: 16px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); }
+.plan.selected { border-color: var(--primary); }
+.plan h3 { display: flex; justify-content: space-between; align-items: center; overflow-wrap: anywhere; }
+.plan h3 i { color: var(--primary); font-size: 21px; }
+.plan > strong { font-size: 26px; line-height: 1.3; font-weight: 660; overflow-wrap: anywhere; }
+.plan dl { display: grid; gap: 9px; padding-top: 12px; margin: 0 0 auto; border-top: 1px solid var(--line); }
+.plan dl div { display: flex; justify-content: space-between; gap: 6px; flex-wrap: wrap; font-size: 13px; }
+.plan dt { color: var(--muted); }
+.plan dd { margin: 0; font-weight: 560; font-variant-numeric: tabular-nums; }
+.plan > button { margin-top: 4px; }
+.plan h3 { min-height: 28px; gap: 5px; justify-content: flex-start; }
+.plan .price-edit { flex: none; margin-left: auto; width: 28px; height: 28px; min-height: 28px; padding: 0; color: var(--muted); border: none; background: transparent; }
+.plan .price-edit i { color: inherit; font-size: 17px; }
+.plan .price-edit:hover { color: var(--primary); background: var(--primary-soft); }
+@media (pointer: coarse) {
+  .plan h3 { min-height: 40px; flex-wrap: wrap; }
+  .plan .price-edit { height: 40px; width: 40px; }
+}
+.payment-actions { background: var(--primary-soft); border-left: 3px solid var(--primary); padding: 14px 16px; }
+.payment-actions .phase { margin-left: 10px; }
+.payment-actions small { display: block; margin-top: 4px; }
+.pay-methods { justify-content: flex-start; }
+.pay-methods .ghost { display: inline-flex; align-items: center; gap: 6px; }
+.pay-methods i { font-size: 18px; color: var(--primary); }
+.bill-row { grid-template-columns: 2fr 1fr 1fr auto; }
+.bill-row small { grid-column: 1/-1; white-space: pre-wrap; }
+dialog.compact-dialog { width: min(432px,94vw); height: auto; max-height: 90dvh; }
+.compact-form, .bill-summary, .scan-pay { display: grid; gap: 14px; }
+.compact-form .field { margin: 0; }
+.compact-form p { margin: 0; font-size: 13px; }
+.bill-summary { gap: 4px; }
+.scan-pay { text-align: center; justify-items: center; }
+.scan-pay img { width: 238px; max-width: 100%; }
+.scan-pay span { font-size: 12px; color: var(--muted); }
+@media (max-width: 1320px) {
+  .plan-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
+}
+@media (max-width: 1110px), (min-width: 1381px) and (max-width: 1510px) {
+  .review-panel .inbox-row { grid-template-columns: 32px minmax(0,1.6fr) minmax(0,1fr) 106px auto; gap: 10px; }
+  .review-panel time { display: none; }
+}
+@media (max-width: 880px) {
+  .usage-band { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .usage-band > div:first-child { grid-column: 1/-1; }
+}
+@media (max-width: 760px) {
+  .inbox-list .inbox-row { grid-template-columns: 30px minmax(0,1fr) auto; gap: 4px 10px; padding: 12px; }
+  .inbox-symbol { grid-row: 1/3; width: 30px; height: 30px; }
+  .inbox-title { grid-column: 2; grid-row: 1; }
+  .inbox-row .phase { grid-column: 3; grid-row: 1; justify-self: end; }
+  .inbox-tenant { grid-column: 2; color: var(--muted); font-size: 12px; }
+  .inbox-action { grid-column: 3; grid-row: 2; justify-self: end; font-size: 12px; }
+  .inbox-row time { display: none; }
+  .queue-search { width: 100%; }
+  .bill-row { grid-template-columns: auto auto; gap: 8px; }
+  .bill-row > :nth-child(even) { justify-self: end; }
+  .plan-grid { gap: 8px; }
+  .plan { padding: 12px; gap: 8px; }
+  .plan dl div { font-size: 12px; }
+  .plan > strong { font-size: 22px; }
+  .plan h3 { font-size: 15px; }
+  .plan button { white-space: normal; }
+}
+@media (max-width: 359px) { .plan-grid { grid-template-columns: 1fr; } }

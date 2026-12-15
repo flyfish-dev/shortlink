@@ -4,7 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{{.AppName}} · 安装向导</title>
-  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="/favicon.svg?v={{.AssetVersion}}" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/assets/brand-180.png?v={{.AssetVersion}}">
   <link rel="stylesheet" href="/assets/styles.css?v={{.AssetVersion}}">
   <link rel="stylesheet" href="/assets/vendor/phosphor/regular/style.css?v=2.1.2">
   <link rel="stylesheet" href="/assets/vendor/phosphor/duotone/style.css?v=2.1.2">
@@ -17,7 +18,7 @@
       <button class="lang-switch" id="langToggle" type="button" aria-label="切换语言"><span>中文</span><span>EN</span></button>
     </div>
     <div class="setup-head">
-      <img class="brand-logo login-logo" src="/assets/brand.svg" alt="">
+      <img class="brand-logo login-logo" src="/assets/brand.svg?v={{.AssetVersion}}" alt="">
       <div><h1 data-i18n="setup.title">安装向导</h1><p class="muted" data-i18n="setup.desc">先选择数据库，再配置站点、管理员和可选 SMTP。完成后会自动绑定当前浏览器。</p></div>
     </div>
 
@@ -30,7 +31,7 @@
 
     <section class="tab-panel" id="step-db">
       <div class="form-grid compact-grid">
-        <label class="field wide"><span data-i18n="setup.dbMode">数据库模式</span><select id="databaseMode"><option value="embedded" data-i18n="setup.embedded">内置嵌入式 SQLite（推荐轻量启动）</option><option value="mysql">MySQL / MariaDB</option></select></label>
+        <label class="field wide"><span data-i18n="setup.dbMode">数据库模式</span><select id="databaseMode"><option value="embedded" data-i18n="setup.embedded">SQLite（内置）</option><option value="mysql">MySQL / MariaDB</option></select></label>
         <label class="field wide db-embedded"><span data-i18n="setup.sqlitePath">SQLite 文件路径</span><input id="sqlitePath" value="{{.SQLitePath}}"></label>
         <label class="field wide db-mysql" hidden><span>MySQL / MariaDB DSN</span><input id="dsn" placeholder="user:pass@tcp(mysql:3306)/ai_shortlink?parseTime=true&charset=utf8mb4&loc=Local"></label>
       </div>
@@ -58,8 +59,8 @@
     </section>
 
     <section class="tab-panel" id="step-smtp" hidden>
-      <label class="checkline"><input id="smtpEnabled" type="checkbox"> <span data-i18n="settings.smtpEnabled">启用 SMTP / Magic Link</span></label>
-      <div class="form-grid compact-grid">
+      <label class="checkline"><input id="smtpEnabled" type="checkbox" aria-controls="smtpFields"> <span data-i18n="settings.smtpEnabled">启用 SMTP / Magic Link</span></label>
+      <div class="form-grid compact-grid" id="smtpFields" hidden>
         <label class="field"><span data-i18n="settings.smtpHost">SMTP 主机</span><input id="smtpHost" placeholder="smtp.example.com"></label>
         <label class="field"><span data-i18n="settings.smtpPort">端口</span><input id="smtpPort" type="number" value="465"></label>
         <label class="field"><span data-i18n="settings.smtpSecurity">安全协议</span><select id="smtpSecurity"><option value="tls">TLS/SSL</option><option value="starttls">STARTTLS</option><option value="plain">Plain</option></select></label>
@@ -79,12 +80,12 @@
 <script>
 const I18N = {
   zh: {
-    'setup.title':'安装向导','setup.desc':'先选择数据库，再配置站点、管理员和可选 SMTP。完成后会自动绑定当前浏览器。','setup.stepDb':'1. 数据库','setup.stepSite':'2. 站点','setup.stepAdmin':'3. 管理员','setup.stepSMTP':'4. SMTP','setup.dbMode':'数据库模式','setup.embedded':'内置嵌入式 SQLite（推荐轻量启动）','setup.sqlitePath':'SQLite 文件路径','setup.testDb':'测试并迁移数据库','setup.adminTip':'邮箱用于 Magic Link 登录和控制权恢复；浏览器一键登录仍会保留。','setup.smtpTip':'SMTP 可以稍后在系统设置里补充。公网使用时建议启用 Magic Link。','setup.install':'完成安装',
+    'setup.title':'安装向导','setup.desc':'先选择数据库，再配置站点、管理员和可选 SMTP。完成后会自动绑定当前浏览器。','setup.stepDb':'1. 数据库','setup.stepSite':'2. 站点','setup.stepAdmin':'3. 管理员','setup.stepSMTP':'4. SMTP','setup.dbMode':'数据库模式','setup.embedded':'SQLite（内置）','setup.sqlitePath':'SQLite 文件路径','setup.testDb':'测试并迁移数据库','setup.adminTip':'邮箱用于 Magic Link 登录和控制权恢复；浏览器一键登录仍会保留。','setup.smtpTip':'SMTP 可以稍后在系统设置里补充。公网使用时建议启用 Magic Link。','setup.install':'完成安装',
     'settings.appNameZH':'中文站点名称','settings.appNameEN':'English site name','settings.brandI18nHint':'站点名称会按当前界面语言显示，邮件标题和公共页面也会使用对应语言。','settings.locale':'语言策略','settings.autoLocale':'自动匹配浏览器','settings.baseUrl':'公网域名','settings.email':'管理员邮箱','settings.name':'管理员名称','settings.smtpEnabled':'启用 SMTP / Magic Link','settings.smtpHost':'SMTP 主机','settings.smtpPort':'端口','settings.smtpSecurity':'安全协议','settings.smtpUsername':'用户名','settings.smtpPassword':'密码 / 授权码','settings.smtpFrom':'发信邮箱',
     'common.next':'下一步','common.prev':'上一步','msg.testing':'正在测试并迁移数据库...','msg.testOK':'数据库可用。','msg.installing':'正在安装...','msg.done':'安装完成。请复制恢复 Key 后进入后台。','msg.copy':'复制恢复 Key','msg.enter':'进入后台'
   },
   en: {
-    'setup.title':'Setup wizard','setup.desc':'Choose a database, then configure site, admin and optional SMTP. This browser will be bound after setup.','setup.stepDb':'1. Database','setup.stepSite':'2. Site','setup.stepAdmin':'3. Admin','setup.stepSMTP':'4. SMTP','setup.dbMode':'Database mode','setup.embedded':'Embedded SQLite (recommended for lightweight start)','setup.sqlitePath':'SQLite file path','setup.testDb':'Test and migrate database','setup.adminTip':'Email is used for Magic Link login and recovery. Browser one-click login remains available.','setup.smtpTip':'SMTP can be configured later in system settings. Magic Link is recommended for public deployment.','setup.install':'Finish setup',
+    'setup.title':'Setup wizard','setup.desc':'Choose a database, then configure site, admin and optional SMTP. This browser will be bound after setup.','setup.stepDb':'1. Database','setup.stepSite':'2. Site','setup.stepAdmin':'3. Admin','setup.stepSMTP':'4. SMTP','setup.dbMode':'Database mode','setup.embedded':'SQLite (embedded)','setup.sqlitePath':'SQLite file path','setup.testDb':'Test and migrate database','setup.adminTip':'Email is used for Magic Link login and recovery. Browser one-click login remains available.','setup.smtpTip':'SMTP can be configured later in system settings. Magic Link is recommended for public deployment.','setup.install':'Finish setup',
     'settings.appNameZH':'Chinese site name','settings.appNameEN':'English site name','settings.brandI18nHint':'The product name follows the current interface language, including email subjects and public pages.','settings.locale':'Language policy','settings.autoLocale':'Auto match browser','settings.baseUrl':'Public domain','settings.email':'Admin email','settings.name':'Admin name','settings.smtpEnabled':'Enable SMTP / Magic Link','settings.smtpHost':'SMTP host','settings.smtpPort':'Port','settings.smtpSecurity':'Security','settings.smtpUsername':'Username','settings.smtpPassword':'Password / app token','settings.smtpFrom':'From email',
     'common.next':'Next','common.prev':'Back','msg.testing':'Testing and migrating database...','msg.testOK':'Database is available.','msg.installing':'Installing...','msg.done':'Setup complete. Copy the recovery key, then enter the dashboard.','msg.copy':'Copy recovery key','msg.enter':'Enter dashboard'
   }
@@ -141,6 +142,8 @@ $('databaseMode').onchange = () => {
   document.querySelectorAll('.db-mysql').forEach(e => { e.hidden = !mysql; });
   document.querySelectorAll('.db-embedded').forEach(e => { e.hidden = mysql; });
 };
+$('smtpEnabled').onchange = () => { $('smtpFields').hidden = !$('smtpEnabled').checked; };
+$('smtpEnabled').onchange();
 function payload() {
   const appNameZH = $('appNameZH').value.trim();
   const appNameEN = $('appNameEN').value.trim();
@@ -160,7 +163,7 @@ function payload() {
     smtp_port: Number($('smtpPort').value || 0),
     smtp_security: $('smtpSecurity').value,
     smtp_username: $('smtpUsername').value.trim(),
-    smtp_password: $('smtpPassword').value,
+    smtp_password: $('smtpEnabled').checked ? $('smtpPassword').value : '',
     smtp_from: $('smtpFrom').value.trim()
   };
 }

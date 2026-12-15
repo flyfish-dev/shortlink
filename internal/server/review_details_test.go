@@ -120,7 +120,7 @@ func TestSubscriptionReviewDetailIncludesPlansApplicantAndUsage(t *testing.T) {
 	rr = authzRequest(t, fx.handler, http.MethodGet, path, "", fx.adminCookies)
 	requireStatus(t, rr, http.StatusOK)
 	detail = decodeReviewData[model.SubscriptionRequestDetail](t, rr.Body.Bytes())
-	if detail.Request.Status != "approved" || detail.Quota.Plan.ID != pro.ID {
+	if detail.Request.Status != "awaiting_payment" || detail.Request.Amount != 4900 || detail.Quota.Plan.Code != "free" {
 		t.Fatalf("review did not update subscription: %+v", detail)
 	}
 }
@@ -205,5 +205,65 @@ func TestTenantBundleReviewOnlyIncludesItemsAtTenantStage(t *testing.T) {
 	item, err := fx.st.GetLiveQRItemByID(ctx, fx.ownerItem.ID)
 	if err != nil || item.ApprovalStatus != "approved" {
 		t.Fatalf("bundle review reset an already approved QR item: %+v, err=%v", item, err)
+	}
+}
+
+func TestSuperAdminReviewsOtherTenantInTwoSteps(t *testing.T) {
+	fx := newAuthorizationFixture(t)
+	ctx := context.Background()
+	tenant, _, err := fx.st.EnsurePersonalTenant(ctx, fx.owner.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = fx.st.BindLiveQRItemAndReset(ctx, fx.ownerItem.ID, fx.ownerLive.ID, tenant.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	result := authzRequest(t, fx.handler, "GET", "/api/admin/saas/platform/reviews?stage=all_pending", "", fx.adminCookies)
+	requireStatus(t, result, 200)
+	rows := decodeReviewData[[]model.ApprovalQueueItem](t, result.Body.Bytes())
+	var version int64
+	for _, row := range rows {
+		if row.TenantID == tenant.ID && row.ResourceID == fx.ownerLive.ID && row.ResourceType == "live_qr" {
+			version = row.ContentVersion
+		}
+	}
+	if version <= 0 {
+		t.Fatal("missing initial review in platform inbox")
+	}
+	path := fmt.Sprintf("/api/admin/saas/platform/reviews/live_qr/%d?stage=", fx.ownerLive.ID)
+	payload := fmt.Sprintf(`{"action":"approve","content_version":%d,"include_items":true}`, version)
+	initial, final := path+"tenant_pending", path+"platform_pending"
+	requireStatus(t, authzRequest(t, fx.handler, "POST", initial, payload, fx.ownerCookies), 403)
+	requireStatus(t, authzRequest(t, fx.handler, "POST", initial, strings.Replace(payload, "approve", "reject", 1), fx.adminCookies), 400)
+	requireStatus(t, authzRequest(t, fx.handler, "POST", final, payload, fx.adminCookies), 409)
+	requireStatus(t, authzRequest(t, fx.handler, "POST", initial, payload, fx.adminCookies), 200)
+	requireStatus(t, authzRequest(t, fx.handler, "POST", initial, payload, fx.adminCookies), 409)
+	requireStatus(t, authzRequest(t, fx.handler, "POST", final, payload, fx.adminCookies), 200)
+	requireStatus(t, authzRequest(t, fx.handler, "POST", final, payload, fx.adminCookies), 409)
+	events, err := fx.st.ListApprovalEvents(ctx, tenant.ID, "live_qr", fx.ownerLive.ID)
+	if err != nil || len(events) != 2 || events[0].Stage != "platform" || events[1].Stage != "tenant" || events[0].ActorAccountID != fx.admin.ID {
+		t.Fatalf("wrong audit history: %+v", events)
+	}
+	item, err := fx.st.GetLiveQRItemByID(ctx, fx.ownerItem.ID)
+	if err != nil || item.ApprovalStatus != "approved" {
+		t.Fatal("QR item not published")
+	}
+}
+
+func TestSavedBundleIncludesCurrentReviewState(t *testing.T) {
+	fx := newAuthorizationFixture(t)
+	const body = `{"live":{"code":"reviewbundle","title":"QR collection"},"items":[{"title":"First","qr_image_url":"https://example.com/qr.png","weight":1}]}`
+	rr := authzRequest(t, fx.handler, http.MethodPost, "/api/admin/live-qrs/bundle", body, fx.ownerCookies)
+	requireStatus(t, rr, http.StatusCreated)
+	created := decodeReviewData[model.LiveQRWorkspace](t, rr.Body.Bytes())
+	if created.ApprovalStatus != "tenant_pending" || len(created.Items) != 1 || created.Items[0].ApprovalStatus != "tenant_pending" {
+		t.Fatalf("unexpected create state %+v", created)
+	}
+	payload := strings.Replace(body, `"title":"First"`, fmt.Sprintf(`"id":%d,"title":"Second"`, created.Items[0].ID), 1)
+	rr = authzRequest(t, fx.handler, http.MethodPut, fmt.Sprintf("/api/admin/live-qrs/%d/bundle", created.ID), payload, fx.ownerCookies)
+	requireStatus(t, rr, http.StatusOK)
+	updated := decodeReviewData[model.LiveQRWorkspace](t, rr.Body.Bytes())
+	if updated.ContentVersion <= created.ContentVersion || updated.ApprovalStatus != "tenant_pending" || len(updated.Items) != 1 || updated.Items[0].ApprovalStatus != "tenant_pending" || updated.Items[0].Title != "Second" {
+		t.Fatalf("unexpected update state %+v", updated)
 	}
 }

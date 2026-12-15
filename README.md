@@ -19,7 +19,7 @@
 <p align="center">
   <a href="https://github.com/flyfish-dev/shortlink/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/flyfish-dev/shortlink/ci.yml?branch=main&style=flat-square&label=CI"></a>
   <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-AGPL--3.0--only-5A31F4?style=flat-square"></a>
-  <img alt="Go" src="https://img.shields.io/badge/Go-1.23+-00ADD8?style=flat-square&logo=go&logoColor=white">
+  <img alt="Go" src="https://img.shields.io/badge/Go-1.24+-00ADD8?style=flat-square&logo=go&logoColor=white">
   <img alt="Docker" src="https://img.shields.io/badge/Docker-ready-2496ED?style=flat-square&logo=docker&logoColor=white">
   <a href="https://github.com/flyfish-dev/shortlink/issues"><img alt="Issues" src="https://img.shields.io/github/issues/flyfish-dev/shortlink?style=flat-square"></a>
   <a href="https://s.flyfish.dev"><img alt="Production" src="https://img.shields.io/badge/production-s.flyfish.dev-111827?style=flat-square"></a>
@@ -38,7 +38,7 @@
 
 ![AI Shortlink 新版管理控制台演示](docs/assets/ai-shortlink-demo.gif)
 
-录屏来自真实实例，依次展示运营总览、短链折叠操作、活码入口配置、二维码池和 SVG / PNG / WEBP 发布下载。可直接访问 [s.flyfish.dev](https://s.flyfish.dev) 体验当前生产版本。
+本地示例演示总览、短链快捷操作、活码与二维码池、发布下载、两级内容审核、套餐申请与支付入口。线上版本见 [s.flyfish.dev](https://s.flyfish.dev)。
 
 ## 为什么是 AI Shortlink
 
@@ -69,7 +69,8 @@ AI 在这里有两层含义：
 | 短链管理 | 自定义短码、301/302/307/308、启停与有效期、访问上限、备用链接、二维码与访问统计 |
 | 活码运营 | 固定入口、多二维码池、排序与权重、轮询/随机/最少展示策略、事务化保存 |
 | 品牌二维码 | classic / rounded / dots、前景与背景色、中心贴图、实时预览、SVG / PNG / WEBP 下载 |
-| 团队协作 | 多用户、资源所有权、管理员审核、通过/驳回邮件通知、操作审计 |
+| 团队协作 | 工作空间与角色权限、租户初审、平台终审、二维码联审、审批通知与审计 |
+| [套餐与支付](docs/payments.md) | 用量与额度对比、申请时锁价、平台调价、Stripe Checkout、微信支付（H5Zhifu） |
 | 安全登录 | Magic Link、GitHub OAuth、可信浏览器一键登录、恢复 Key、账户状态控制 |
 | 数据洞察 | 近 30 日趋势、独立 IP、设备与浏览器分布、活码展示与长按识别意图 |
 | 私有部署 | Docker、Linux amd64 二进制、Render、SQLite、MySQL / MariaDB |
@@ -88,7 +89,7 @@ docker compose up -d --build
 
 访问 `http://localhost:8080/setup`，按向导配置站点与管理员。运行数据保存在 Docker volume 中。
 
-本地编译需要 Go 1.23+、C 编译器和 SQLite3 开发库：
+本地编译需要 Go 1.24+、C 编译器和 SQLite3 开发库：
 
 ```bash
 make test

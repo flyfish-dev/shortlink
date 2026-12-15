@@ -24,6 +24,13 @@ func TestGitHubOAuthBootstrapAndStart(t *testing.T) {
 	if boot["github_auth_enabled"] != false {
 		t.Fatalf("github_auth_enabled = %#v, want false", boot["github_auth_enabled"])
 	}
+	public, ok := boot["settings"].(map[string]any)
+	if !ok || public["app_name_en"] != "AI Shortlink" || public["app_name_zh"] != "AI短链平台" || public["default_locale"] != "zh-CN" {
+		t.Fatal("login page is missing public branding")
+	}
+	if len(public) != 4 || boot["sqlite_path"] != nil || boot["database_mode"] != nil {
+		t.Fatal("public bootstrap must not include operational settings")
+	}
 
 	fx.srv.cfg.GitHubClientID = "client-id"
 	fx.srv.cfg.GitHubClientSecret = "client-secret"

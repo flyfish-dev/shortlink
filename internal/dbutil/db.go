@@ -8,6 +8,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -108,6 +109,16 @@ func Migrate(ctx context.Context, db *sql.DB, mode string) error {
 			if strings.TrimSpace(stmt) == "" {
 				continue
 			}
+			if mode == "mysql" {
+				stmt, err = guardedDDL(ctx, tx, stmt)
+				if err != nil {
+					_ = tx.Rollback()
+					return fmt.Errorf("migration %s: %w", name, err)
+				}
+				if stmt == "" {
+					continue
+				}
+			}
 			if _, err := tx.ExecContext(ctx, stmt); err != nil {
 				_ = tx.Rollback()
 				return fmt.Errorf("migration %s failed near %q: %w", name, trimForLog(stmt), err)
@@ -131,6 +142,32 @@ func normalizeMode(v string) string {
 		return "mysql"
 	}
 	return "embedded"
+}
+
+var (
+	guardedColumn = regexp.MustCompile(`(?i)^ALTER TABLE (\w+) ADD COLUMN IF NOT EXISTS (\w+) `)
+	guardedIndex  = regexp.MustCompile(`(?i)^CREATE INDEX IF NOT EXISTS (\w+) ON (\w+)\(`)
+)
+
+// MySQL lacks MariaDB's ADD COLUMN / CREATE INDEX IF NOT EXISTS syntax.
+// Keep those guards effective even when retrying a partially applied DDL file.
+func guardedDDL(ctx context.Context, tx *sql.Tx, statement string) (string, error) {
+	stmt := strings.TrimSpace(statement)
+	var query, table, name string
+	if m := guardedColumn.FindStringSubmatch(stmt); m != nil {
+		query = "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name=? AND column_name=?"
+		table, name = m[1], m[2]
+	} else if m := guardedIndex.FindStringSubmatch(stmt); m != nil {
+		query = "SELECT COUNT(*) FROM information_schema.statistics WHERE table_schema=DATABASE() AND table_name=? AND index_name=?"
+		table, name = m[2], m[1]
+	} else {
+		return stmt, nil
+	}
+	var n int
+	if err := tx.QueryRowContext(ctx, query, table, name).Scan(&n); err != nil || n != 0 {
+		return "", err
+	}
+	return strings.Replace(stmt, " IF NOT EXISTS", "", 1), nil
 }
 
 func splitSQLStatements(sqlText string) []string {

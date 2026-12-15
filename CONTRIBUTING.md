@@ -18,7 +18,7 @@ Small typo fixes and narrowly scoped test improvements can go directly to a pull
 
 Requirements:
 
-- Go 1.23.2 or newer in the Go 1.23 line
+- Go 1.24 or newer
 - A C compiler
 - SQLite3 runtime and development headers
 - Node.js only for JavaScript syntax checks
